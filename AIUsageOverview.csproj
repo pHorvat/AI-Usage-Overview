@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PublishSingleFile>true</PublishSingleFile>
@@ -21,6 +22,8 @@
     <ApplicationIcon>Assets\AIUsageOverview.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
     <Compile Remove="tests\**\*.cs" />
     <InternalsVisibleTo Include="AIUsageOverview.Tests" />
     <EmbeddedResource Include="Integration\ClaudeStatusLine.ps1" LogicalName="ClaudeStatusLine.ps1" />

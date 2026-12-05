@@ -1,0 +1,72 @@
+<Window x:Class="AIUsageOverview.SettingsDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="AI Usage Overview Settings" WindowStyle="None" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" SizeToContent="Height" Background="{DynamicResource Panel}" Foreground="{DynamicResource Ink}"
+        FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="0" GlassFrameThickness="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border x:Name="Frame" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" x:Name="HeaderClose" Style="{DynamicResource IconAction}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE711;" />
+                    </Button>
+                    <TextBlock Text="Settings" VerticalAlignment="Center" FontSize="{DynamicResource TitleText}" FontWeight="SemiBold" />
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="17,9,12,9">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="ExitApp" Style="{DynamicResource QuietAction}" />
+                    <TextBlock x:Name="VersionText" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+            <ScrollViewer x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="16,13,16,15">
+                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                            BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,7">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="CodexToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
+                                <TextBlock Text="Codex" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <CheckBox x:Name="ShowCodex" Content="Show Codex in usage" Style="{DynamicResource Switch}" />
+                            <Button x:Name="ConnectCodex" Style="{DynamicResource QuietAction}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                            BorderThickness="1" CornerRadius="10" Padding="12,9">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="ClaudeToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
+                                <TextBlock Text="Claude Code" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <CheckBox x:Name="ShowClaude" Content="Show Claude Code in usage" Style="{DynamicResource Switch}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="Display and startup" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8" />
+                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                            BorderThickness="1" CornerRadius="10" Padding="12,5">
+                        <StackPanel>
+                            <CheckBox x:Name="StripVisible" Style="{DynamicResource Switch}" />
+                            <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
+                            <CheckBox x:Name="Startup" Style="{DynamicResource Switch}" />
+                        </StackPanel>
+                    </Border>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button x:Name="MoveStrip" Style="{DynamicResource Action}" Margin="0,0,7,4" />
+                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,0,4" />
+                    </WrapPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

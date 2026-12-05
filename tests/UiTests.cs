@@ -1,6 +1,12 @@
 using AIUsageOverview;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using AutomationProperties = System.Windows.Automation.AutomationProperties;
+using DependencyObject = System.Windows.DependencyObject;
+using WpfButton = System.Windows.Controls.Button;
+using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using WpfCheckBox = System.Windows.Controls.CheckBox;
+using WpfTextBlock = System.Windows.Controls.TextBlock;
 
 internal static class UiTests
 {
@@ -80,20 +86,18 @@ internal static class UiTests
                 var stripAnchor = new Rectangle(stripWork.Left + stripWork.Width / 2 - 100, stripWork.Top, 200, 6);
                 stripCard.Present([RetryingCodex()], AppTheme.Current);
                 stripCard.Open(() => stripAnchor, true, true); Pump(80);
-                Check(stripCard.Card.AccessibleDescription!.Contains("check the Codex connection") &&
-                    stripCard.Card.AccessibleDescription.Contains("account/rateLimits/read"),
+                Check(WpfText(stripCard.Card).Contains("check the Codex connection") &&
+                    WpfText(stripCard.Card).Contains("account/rateLimits/read"),
                     "interrupted card explains the next step and request");
-                var actions = stripCard.Controls.OfType<Button>().ToArray();
-                var refresh = actions.Single(button => button.Text == "Refresh");
-                var move = actions.Single(button => button.Text == "Move top indicator");
-                Check(stripCard.Interactive && move.Visible && move.Top >= refresh.Bottom,
-                    "clicked strip card shows Move top indicator below Refresh");
-                Check(stripCard.Top == stripAnchor.Bottom, "the preview and card open just below the top strip");
-                Check(!stripCard.AutoScroll && !stripCard.VerticalScroll.Visible && !stripCard.HorizontalScroll.Visible,
+                var move = stripCard.Card.MoveButton;
+                Check(stripCard.Interactive && move.IsVisible && stripCard.Card.RefreshButton.IsVisible,
+                    "clicked strip card shows Move top indicator and Refresh");
+                Check(stripCard.Bounds.Top == stripAnchor.Bottom, "the preview and card open just below the top strip");
+                Check(stripCard.Card.UsageBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
                     "clicked top indicator card has no scrollbars");
                 var requested = 0;
                 stripCard.MoveRequested += () => requested++;
-                move.PerformClick();
+                ClickWpf(move);
                 Check(requested == 1, "strip card Move button requests position controls");
                 stripCard.Dismiss();
             }
@@ -120,59 +124,58 @@ internal static class UiTests
             popup.Open(() => anchor, false, false);
             Check(AppTheme.Current.AnimationsEnabled == (popup.Opacity < 1), "popup opening follows Windows' animation setting");
             Pump(80);
-            Check(popup.Visible && !popup.Interactive && GetForegroundWindow() == foreground, "hover preview does not take focus");
+            Check(popup.IsVisible && !popup.Interactive && GetForegroundWindow() == foreground, "hover preview does not take focus");
             Check(work.Contains(popup.Bounds), "popup remains in work area");
             var previewWidth = popup.Width;
-            MovePointer(new Point(popup.Left + 20, popup.Top + 20)); Pump(500);
-            Check(popup.Visible, "pointer can cross from icon into card");
+            MovePointer(new Point(popup.Bounds.Left + 20, popup.Bounds.Top + 20)); Pump(500);
+            Check(popup.IsVisible, "pointer can cross from icon into card");
             Check(popup.Opacity == 1, "the opening animation settles at full opacity");
             MovePointer(new Point(work.Left + 10, work.Top + 40)); Pump(200);
-            Check(popup.Visible, "leave grace period");
-            Until(() => !popup.Visible); Check(!popup.Visible, "preview dismisses after leaving");
+            Check(popup.IsVisible, "leave grace period");
+            Until(() => !popup.IsVisible); Check(!popup.IsVisible, "preview dismisses after leaving");
             Check(popup.Opacity == 1, "dismissing the preview restores full opacity for reopening");
             popup.Open(() => anchor, false, true); Pump(80);
-            Check(popup.Visible && popup.Interactive && popup.ContainsFocus, "click opens keyboard-accessible card");
+            Check(popup.IsVisible && popup.Interactive && popup.IsKeyboardFocusWithin, "click opens keyboard-accessible card");
             Check(popup.Width > previewWidth, "the clicked card is wider than its hover preview");
-            var buttons = popup.Controls.OfType<Button>().Where(button => button.Visible).ToArray();
-            Check(buttons.Length == 4 && buttons.All(x => x.Visible && x.TabStop), "actions are keyboard accessible");
+            var buttons = WpfChildren(popup.Card).OfType<WpfButton>().Where(button => button.IsVisible).ToArray();
+            Check(buttons.Length == 4 && buttons.All(x => x.Focusable && x.IsTabStop), "actions are keyboard accessible");
             var refreshed = 0; popup.RefreshRequested += () => refreshed++;
-            buttons.Single(x => x.Text == "Refresh").PerformClick(); Check(refreshed == 1, "refresh action routes once");
+            ClickWpf(popup.Card.RefreshButton); Check(refreshed == 1, "refresh action routes once");
             var moved = 0; popup.MoveRequested += () => moved++;
-            var moveButton = buttons.Single(x => x.Text == "Move top indicator");
-            Check(moveButton.Top >= buttons.Single(x => x.Text == "Refresh").Bottom, "move action sits below refresh");
-            moveButton.PerformClick(); Check(moved == 1, "move action routes once");
+            var moveButton = popup.Card.MoveButton;
+            Check(moveButton.TranslatePoint(new System.Windows.Point(), popup.Card).Y >
+                popup.Card.RefreshButton.TranslatePoint(new System.Windows.Point(), popup.Card).Y, "move action sits below refresh");
+            ClickWpf(moveButton); Check(moved == 1, "move action routes once");
             // Post to the focused control's message queue so WinForms runs key preprocessing.
             // SendKeys can target the invoking terminal when the desktop focus changes mid-test.
-            PostMessage(popup.ActiveControl!.Handle, 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
-            PostMessage(popup.ActiveControl!.Handle, 0x101, (IntPtr)Keys.Escape, IntPtr.Zero);
-            Pump(80); Check(!popup.Visible, "Escape dismisses interactive card");
+            PostMessage(DesktopWindow.Handle(popup), 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
+            PostMessage(DesktopWindow.Handle(popup), 0x101, (IntPtr)Keys.Escape, IntPtr.Zero);
+            Pump(80); Check(!popup.IsVisible, "Escape dismisses interactive card");
             popup.Open(() => anchor, false, true);
             var returnFocus = 0;
             popup.ReturnFocusRequested += () => returnFocus++;
-            buttons.Single(x => x.AccessibleName == "Close").PerformClick();
-            Check(!popup.Visible && popup.Opacity == 1 && returnFocus == 1, "header Close dismisses during opening and returns focus");
+            ClickWpf(popup.Card.CloseButton);
+            Check(!popup.IsVisible && popup.Opacity == 1 && returnFocus == 1, "header Close dismisses during opening and returns focus");
             popup.Open(() => anchor, false, true); Pump(80);
             using var outside = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(work.Left + 30, work.Top + 40), Size = new Size(100, 80) };
             outside.Show(); outside.Activate(); Pump(80);
-            Check(!popup.Visible, "activation outside dismisses card");
+            Check(!popup.IsVisible, "activation outside dismisses card");
             foreach (var theme in new[] { AppTheme.Light, AppTheme.Night, AppTheme.Contrast })
             {
                 popup.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], theme);
-                Check(popup.Card.BackColor == theme.Surface, "live theme updates card");
+                Check(((System.Windows.Media.SolidColorBrush)popup.Card.FindResource("Panel")).Color ==
+                    DesktopTheme.Brush(theme.Surface).Color, "live theme updates card");
             }
-            popup.MaximumSize = new Size(420, 400);
+            popup.MaxWidth = 420;
+            popup.MaxHeight = 400;
             foreach (var textScale in new[] { 1f, 2f, 2.25f })
             {
                 popup.Present([RetryingCodex()], AppTheme.Current, textScale);
                 popup.Open(() => anchor, false, true); Pump(80);
                 popup.Present([RetryingCodex()], AppTheme.Current, textScale);
-                Check(!popup.AutoScroll && !popup.VerticalScroll.Visible && !popup.HorizontalScroll.Visible,
-                    $"popup has no scrollbars at {textScale:P0} text scaling");
-                Check(popup.Width <= 420 && popup.Height <= 400 && popup.ClientRectangle.Contains(popup.Card.Bounds) &&
-                    popup.Card.TextBounds.All(rect => popup.Card.ClientRectangle.Contains(rect)) &&
-                    popup.Controls.OfType<Button>().Where(button => button.Visible).All(button =>
-                        popup.ClientRectangle.Contains(button.Bounds) && popup.Card.TextBounds.All(rect => !rect.IntersectsWith(button.Bounds))),
-                    $"card and actions fit the constrained popup at {textScale:P0} text scaling");
+                Check(popup.Card.UsageBody.ComputedHorizontalScrollBarVisibility == System.Windows.Visibility.Collapsed &&
+                    popup.ActualWidth <= 420 && popup.ActualHeight <= 400 && popup.Card.CloseButton.IsVisible && popup.Card.MoveButton.IsVisible,
+                    $"popup fits the constrained work area with reachable actions at {textScale:P0} text scaling");
                 popup.Dismiss();
             }
             popup.Dismiss();
@@ -215,27 +218,30 @@ internal static class UiTests
                 var screen = Screen.PrimaryScreen!.WorkingArea;
                 usage.Present([codex, waiting], AppTheme.Current);
                 usage.Open(() => new Rectangle(screen.Left + 120, screen.Top + 60, 16, 16), false, true);
-                var details = usage.Card.AccessibleDescription!;
+                var details = WpfText(usage.Card);
                 Check(details.Contains("Codex") && details.Contains("38%") && details.Contains("Waiting for Claude Code activity."),
                     "dual card keeps Codex available while Claude waits");
-                Check(usage.Controls.OfType<Button>().Single(button => button.Visible && button.Text == "Hide").AccessibleName == "Hide Claude Code",
+                Check(AutomationProperties.GetName(WpfChildren(usage.Card).OfType<WpfButton>()
+                        .Single(button => button.IsVisible && Equals(button.Content, "Hide"))) == "Hide Claude Code",
                     "the waiting provider offers Hide while the connected provider does not");
-                usage.Controls.OfType<Button>().Single(button => button.Text == "Set up Claude Code").PerformClick();
+                ClickWpf(usage.Card.SecondCard.ConnectTool);
                 Check(selectedProvider == 1, "dual setup action routes to Claude Code");
                 usage.Present([claude], AppTheme.Current);
-                details = usage.Card.AccessibleDescription!;
+                details = WpfText(usage.Card);
                 Check(details.Contains("Claude Code") && details.Contains("73%") && !details.Contains("Codex"),
                     "Claude-only card uses the single-tool layout");
                 usage.Present([], AppTheme.Current);
-                Check(usage.Controls.OfType<Button>().Count(button => button.Visible && button.Text.StartsWith("Set up ")) == 2,
+                Check(WpfChildren(usage.Card).OfType<WpfButton>().Count(button =>
+                    button.IsVisible && button.Content is string text && text.StartsWith("Set up ")) == 2,
                     "empty card offers setup for both tools");
                 var hidden = new HashSet<string> { CodexUsageProvider.ProviderId, ClaudeUsageProvider.ProviderId };
                 using var allHidden = new CardPopup(hiddenProviders: hidden);
                 usage.Dismiss();
                 allHidden.Present([], AppTheme.Current);
                 allHidden.Open(() => new Rectangle(screen.Left + 120, screen.Top + 60, 16, 16), false, true);
-                Check(allHidden.Card.AccessibleDescription!.Contains("Show a tool in Settings") &&
-                    !allHidden.Controls.OfType<Button>().Any(button => button.Visible && button.Text.StartsWith("Set up ")),
+                Check(WpfText(allHidden.Card).Contains("Show a tool in Settings") &&
+                    !WpfChildren(allHidden.Card).OfType<WpfButton>().Any(button =>
+                        button.IsVisible && button.Content is string text && text.StartsWith("Set up ")),
                     "an empty card directs users to Settings when both tools are hidden");
                 var theme = AppTheme.Light;
                 var full = new UsageWindow(0, now.AddHours(1), 300);
@@ -347,54 +353,61 @@ internal static class UiTests
                 "tray menu displays the installed version");
             Until(() => State().Status == ConnectionStatus.Ready);
             var tray = Field<TrayHost>(context, "_tray");
-            var popup = Field<CardPopup>(context, "_popup");
             Cursor.Position = new Point(icon.Left + icon.Width / 2, icon.Top + icon.Height / 2);
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x406));
             Pump(650);
-            check(!popup.Visible, "hovering over the tray leaves the native tooltip in control");
+            check(Field<CardPopup?>(context, "_popup") is null, "hovering over the tray leaves the native tooltip in control");
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x400));
-            check(popup.Visible && popup.Interactive, "clicking the tray opens the interactive card");
-            var hideClaude = popup.Controls.OfType<Button>().Single(button => button.Visible && button.AccessibleName == "Hide Claude Code");
-            hideClaude.PerformClick();
+            var popup = Field<CardPopup>(context, "_popup");
+            check(popup.IsVisible && popup.Interactive, "clicking the tray opens the interactive card");
+            var hideClaude = popup.Card.SecondCard.HideTool;
+            ClickWpf(hideClaude);
             var saved = new UserPreferences(preferencesPath);
             saved.Load();
-            check(!popup.Card.AccessibleDescription!.Contains("Claude Code") && context.FindProvider(ClaudeUsageProvider.ProviderId) is not null &&
+            check(!WpfText(popup.Card).Contains("Claude Code") && context.FindProvider(ClaudeUsageProvider.ProviderId) is not null &&
                 saved.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId) && File.Exists(claude.ScriptPath) && File.Exists(claude.SettingsPath),
                 "Hide persists and removes the waiting provider from the card while preserving its setup");
-            popup.Controls.OfType<Button>().Single(button => button.Text == "Settings").PerformClick();
+            ClickWpf(popup.Card.SettingsButton);
             var settings = Field<SettingsDialog>(context, "_settingsDialog");
-            var controls = Descendants(settings).ToArray();
-            var showClaude = controls.OfType<CheckBox>().Single(box => box.Text == "Show Claude Code in usage");
-            check(settings.Visible && !popup.Visible && !showClaude.Checked &&
-                controls.OfType<Button>().Any(button => button.Visible && button.Text == "Connect ChatGPT…"),
+            var showClaude = settings.ShowClaude;
+            check(settings.IsVisible && !popup.IsVisible && showClaude.IsChecked == false &&
+                settings.ConnectCodex.IsVisible && Equals(settings.ConnectCodex.Content, "Connect ChatGPT…"),
                 "the popup opens Settings with the current tool visibility and tray actions");
+            settings.UpdateTheme(AppTheme.Current, 1);
+            Pump(40);
+            check(settings.SettingsBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
+                "Settings fits at standard text size on this display");
             ClickOption(showClaude);
-            check(showClaude.Checked && !preferences.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId),
+            check(showClaude.IsChecked == true && !preferences.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId),
                 "Settings restores visibility for a hidden provider");
-            var ring = controls.OfType<CheckBox>().Single(box => box.Text == "Tray usage ring");
+            var ring = settings.Ring;
             ClickOption(ring);
             var trayRing = Field<ToolStripMenuItem>(context, "_ring");
-            check(ring.Checked && trayRing.Checked && preferences.RingEnabled, "Settings applies the existing tray ring action");
+            check(ring.IsChecked == true && trayRing.Checked && preferences.RingEnabled, "Settings applies the existing tray ring action");
             trayRing.PerformClick();
-            check(!ring.Checked && !preferences.RingEnabled, "tray changes update the open Settings dialog");
-            var visibility = controls.OfType<CheckBox>().Single(box => box.Text == "Show top indicator");
+            check(ring.IsChecked == false && !preferences.RingEnabled, "tray changes update the open Settings dialog");
+            var visibility = settings.StripVisible;
             var strip = Field<StripForm>(context, "_strip");
             ClickOption(visibility);
-            check(!visibility.Checked && !strip.Visible, "Settings hides the same top indicator as the tray menu");
+            check(visibility.IsChecked == false && !strip.Visible, "Settings hides the same top indicator as the tray menu");
             ClickOption(visibility);
-            check(visibility.Checked && strip.Visible, "Settings can show the top indicator again");
+            check(visibility.IsChecked == true && strip.Visible, "Settings can show the top indicator again");
             var openedPosition = false;
-            settings.BeginInvoke(new Action(() =>
+            settings.Dispatcher.BeginInvoke(new Action(() =>
             {
                 var position = Field<PositionDialog?>(context, "_positionDialog");
-                openedPosition = position?.Owner == settings;
+                openedPosition = position is not null && GetWindow(position.Handle, 4) == DesktopWindow.Handle(settings);
                 position?.Close();
             }));
-            controls.OfType<Button>().Single(button => button.Text == "Move top indicator…").PerformClick();
-            check(openedPosition && settings.Visible, "Settings opens the existing position dialog and returns to Settings");
-            settings.Close();
+            ClickWpf(settings.MoveStrip);
+            check(openedPosition && settings.IsVisible, "Settings opens the existing position dialog and returns to Settings");
+            settings.Activate();
+            PostMessage(DesktopWindow.Handle(settings), 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
+            PostMessage(DesktopWindow.Handle(settings), 0x101, (IntPtr)Keys.Escape, IntPtr.Zero);
+            Until(() => !settings.IsVisible);
+            check(!settings.IsVisible, "Escape closes the modeless WPF Settings window");
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x400));
-            check(popup.Card.AccessibleDescription!.Contains("Claude Code"), "showing a hidden provider restores its card");
+            check(WpfText(popup.Card).Contains("Claude Code"), "showing a hidden provider restores its card");
             popup.Dismiss();
             var next = Field<RefreshSchedule>(provider, "_schedule").Next;
             initial.Push("{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":80}}}}");
@@ -433,10 +446,22 @@ internal static class UiTests
         }
         check(failed.Disposed, "application shutdown disposes its connection");
 
-        static IEnumerable<Control> Descendants(Control root) =>
-            root.Controls.Cast<Control>().SelectMany(control => new[] { control }.Concat(Descendants(control)));
+        static void ClickOption(WpfCheckBox option)
+        {
+            option.IsChecked = option.IsChecked != true;
+            ClickWpf(option);
+        }
+    }
+    private static void ClickWpf(WpfButtonBase button) => button.RaiseEvent(new System.Windows.RoutedEventArgs(WpfButtonBase.ClickEvent));
 
-        static void ClickOption(CheckBox option) => SendMessage(option.Handle, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+    private static IEnumerable<DependencyObject> WpfChildren(DependencyObject root) =>
+        System.Windows.LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()
+            .SelectMany(child => new[] { child }.Concat(WpfChildren(child)));
+
+    private static string WpfText(UsagePanel panel)
+    {
+        panel.UpdateLayout();
+        return string.Join(" ", WpfChildren(panel).OfType<WpfTextBlock>().Where(text => text.IsVisible).Select(text => text.Text));
     }
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

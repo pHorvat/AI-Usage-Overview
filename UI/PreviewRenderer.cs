@@ -1,4 +1,7 @@
-using System.Drawing.Imaging;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Size = System.Windows.Size;
 
 namespace AIUsageOverview;
 
@@ -44,23 +47,76 @@ internal static class PreviewRenderer
         scenarios.Add("single-preview", scenarios["normal"]);
         scenarios.Add("waiting-preview", scenarios["dual-waiting"]);
         var report = new List<string>();
+        using var menu = new ContextMenuStrip();
+        var visibility = new ToolStripMenuItem("Show top indicator") { Checked = true };
+        var ring = new ToolStripMenuItem("Tray usage ring");
+        var startup = new ToolStripMenuItem("Start with Windows");
+        var refresh = new ToolStripMenuItem("Refresh now");
+        var move = new ToolStripMenuItem("Move top indicator…");
+        var connect = new ToolStripMenuItem("Connect ChatGPT…");
+        var codex = new ToolStripMenuItem("Disable Codex");
+        var claude = new ToolStripMenuItem("Set up Claude Code");
+        var exit = new ToolStripMenuItem("Exit");
+        menu.Items.AddRange([visibility, ring, startup, refresh, move, connect, codex, claude, exit]);
+        var settings = new SettingsDialog(visibility, ring, startup, refresh, move, connect, codex, claude, exit,
+            $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}");
+        settings.Present(new HashSet<string>());
         foreach (var (name, theme) in new[] { ("light", AppTheme.Light), ("dark", AppTheme.Night), ("contrast", AppTheme.Contrast) })
         foreach (var scale in new[] { 1f, 1.5f, 2f })
         foreach (var textScale in new[] { 1f, 2f, 2.25f })
-        foreach (var (scenario, views) in scenarios)
         {
-            using var card = new UsageCard();
-            card.Present(views, theme, scale, textScale, now, compact: scenario.EndsWith("-preview", StringComparison.Ordinal));
-            using var image = new Bitmap(card.Width, card.Height);
-            card.DrawToBitmap(image, card.ClientRectangle);
-            var file = $"{name}-{scale * 100:0}-text{textScale * 100:0}-{scenario}.png";
-            image.Save(Path.Combine(directory, file), ImageFormat.Png);
-            if (card.TextBounds.Any(rect => !card.ClientRectangle.Contains(rect))) throw new InvalidOperationException("Text exceeds card bounds: " + file);
-            for (var i = 0; i < card.TextBounds.Count; i++)
-            for (var j = i + 1; j < card.TextBounds.Count; j++)
-                if (card.TextBounds[i].IntersectsWith(card.TextBounds[j])) throw new InvalidOperationException("Overlapping text: " + file);
-            report.Add($"PASS {file} {card.Width}x{card.Height}");
+            var prefix = $"{name}-{scale * 100:0}-text{textScale * 100:0}";
+            foreach (var (scenario, views) in scenarios)
+            {
+                var compact = scenario.EndsWith("-preview", StringComparison.Ordinal);
+                var card = new UsagePanel();
+                card.Present(views, theme, now, textScale, compact);
+                Capture(card, (compact ? 302 : 380) * Math.Max(1, textScale * .85), scale, $"{prefix}-{scenario}.png");
+            }
+            settings.UpdateTheme(theme, textScale);
+            Capture((FrameworkElement)settings.Content, 440 * Math.Max(1, textScale * .8), scale, $"{prefix}-settings.png");
         }
+        settings.Close();
         File.WriteAllLines(Path.Combine(directory, "layout-checks.txt"), report);
+
+        void Capture(FrameworkElement element, double width, double scale, string file)
+        {
+            element.Measure(new Size(width, double.PositiveInfinity));
+            var size = new Size(width, element.DesiredSize.Height);
+            element.Arrange(new Rect(size));
+            element.UpdateLayout();
+            var textBounds = TextBounds(element, element).Where(run => !run.Bounds.IsEmpty && run.Bounds.Width > 0 && run.Bounds.Height > 0).ToArray();
+            var available = new Rect(-1, -1, size.Width + 2, size.Height + 2);
+            foreach (var run in textBounds)
+                if (!available.Contains(run.Bounds))
+                    throw new InvalidOperationException($"Text '{run.Text}' at {run.Bounds} exceeds {available} in {file}");
+            for (var i = 0; i < textBounds.Length; i++)
+            for (var j = i + 1; j < textBounds.Length; j++)
+            {
+                var overlap = Rect.Intersect(textBounds[i].Bounds, textBounds[j].Bounds);
+                if (!overlap.IsEmpty && overlap.Width > .5 && overlap.Height > .5)
+                    throw new InvalidOperationException($"Text '{textBounds[i].Text}' overlaps '{textBounds[j].Text}' in {file}");
+            }
+            var pixels = new RenderTargetBitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(size.Height * scale),
+                scale * 96, scale * 96, PixelFormats.Pbgra32);
+            pixels.Render(element);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(pixels));
+            using var stream = File.Create(Path.Combine(directory, file));
+            encoder.Save(stream);
+            report.Add($"PASS {file} {pixels.PixelWidth}x{pixels.PixelHeight}");
+        }
+    }
+
+    private static IEnumerable<(string Text, Rect Bounds)> TextBounds(Visual visual, Visual root)
+    {
+        if (visual is UIElement { Visibility: not Visibility.Visible }) yield break;
+        if (visual is System.Windows.Controls.TextBlock { Text.Length: > 0 } text)
+            yield return (text.Text, text.TransformToAncestor(root).TransformBounds(new Rect(text.RenderSize)));
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(visual); index++)
+        {
+            if (VisualTreeHelper.GetChild(visual, index) is not Visual child) continue;
+            foreach (var bounds in TextBounds(child, root)) yield return bounds;
+        }
     }
 }

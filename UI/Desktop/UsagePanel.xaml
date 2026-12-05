@@ -1,0 +1,56 @@
+<UserControl x:Class="AIUsageOverview.UsagePanel" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:AIUsageOverview" Focusable="False"
+             FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" Foreground="{DynamicResource Ink}"
+             UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Border CornerRadius="13" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
+        <DockPanel>
+            <Border x:Name="Header" DockPanel.Dock="Top" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1"
+                    Padding="13,7,7,7">
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                        <Button x:Name="RefreshButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Refresh" ToolTip="Refresh">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE72C;" />
+                        </Button>
+                        <Button x:Name="SettingsButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Settings" ToolTip="Settings">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE713;" />
+                        </Button>
+                        <Button x:Name="CloseButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Close" ToolTip="Close">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE711;" />
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Text="AI Usage Overview" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+            </Border>
+            <Border x:Name="Footer" DockPanel.Dock="Bottom" Padding="4,2,4,5">
+                <Button x:Name="MoveButton" Content="Move top indicator" Style="{DynamicResource QuietAction}" />
+            </Border>
+            <ScrollViewer x:Name="UsageBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Sections" Margin="10">
+                    <StackPanel x:Name="EmptyState">
+                        <TextBlock x:Name="EmptyMessage" Margin="0,0,0,2" Foreground="{DynamicResource MutedInk}" TextWrapping="Wrap" />
+                        <DockPanel x:Name="CodexRow" Margin="0,7,0,0">
+                            <Button x:Name="HideCodex" DockPanel.Dock="Right" Content="Hide" AutomationProperties.Name="Hide Codex"
+                                    Style="{DynamicResource QuietAction}" />
+                            <Button x:Name="SetupCodex" Content="Set up Codex" Style="{DynamicResource Action}" />
+                        </DockPanel>
+                        <DockPanel x:Name="ClaudeRow" Margin="0,7,0,0">
+                            <Button x:Name="HideClaude" DockPanel.Dock="Right" Content="Hide" AutomationProperties.Name="Hide Claude Code"
+                                    Style="{DynamicResource QuietAction}" />
+                            <Button x:Name="SetupClaude" Content="Set up Claude Code" Style="{DynamicResource Action}" />
+                        </DockPanel>
+                    </StackPanel>
+                    <local:ProviderCard x:Name="FirstCard" />
+                    <Border x:Name="PreviewDivider" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Margin="0,10,0,0" />
+                    <local:ProviderCard x:Name="SecondCard" Margin="0,9,0,0" />
+                    <Border x:Name="PreviewFooter" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,10,0,0"
+                            Padding="0,7,0,0">
+                        <TextBlock Text="Click for details" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

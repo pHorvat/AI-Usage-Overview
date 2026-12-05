@@ -15,8 +15,8 @@ internal static class Program
             return ReleaseUpdater.Apply(executable, staged, oldPid, sha256);
         if (args is ["--render-previews", var directory])
         {
-            PreviewRenderer.Render(directory);
-            return 0;
+            try { PreviewRenderer.Render(directory); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         var smoke = args is ["--smoke-test", _];
         using var mutex = new Mutex(true, "Local\\CodexUsageNotch-" + WindowsIdentity.GetCurrent().User?.Value + (smoke ? "-smoke" : ""), out var first);

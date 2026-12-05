@@ -1,0 +1,101 @@
+using System.Windows;
+using System.Windows.Forms.Integration;
+using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using CheckBox = System.Windows.Controls.CheckBox;
+
+namespace AIUsageOverview;
+
+internal sealed partial class SettingsDialog : Window
+{
+    private readonly List<(ToolStripMenuItem Item, ButtonBase Control)> _bindings = new();
+    private readonly DesktopTheme _theme;
+    private double _textScale = 1;
+    public event Action<string, bool>? ProviderVisibilityChanged;
+
+    public SettingsDialog(ToolStripMenuItem visibility, ToolStripMenuItem ring, ToolStripMenuItem startup,
+        ToolStripMenuItem refresh, ToolStripMenuItem move, ToolStripMenuItem connect, ToolStripMenuItem codex,
+        ToolStripMenuItem claude, ToolStripMenuItem exit, string? version)
+    {
+        InitializeComponent();
+        _theme = new DesktopTheme(this);
+        ElementHost.EnableModelessKeyboardInterop(this);
+        Bind(visibility, StripVisible);
+        Bind(ring, Ring);
+        Bind(startup, Startup);
+        Bind(refresh, RefreshAll);
+        Bind(move, MoveStrip);
+        Bind(connect, ConnectCodex);
+        Bind(codex, CodexToggle);
+        Bind(claude, ClaudeToggle);
+        Bind(exit, ExitApp);
+        VersionText.Text = version;
+        HeaderClose.Click += (_, _) => Close();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+            e.Handled = true;
+            Close();
+        };
+        DpiChanged += (_, _) =>
+        {
+            if (IsVisible) Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
+            }));
+        };
+        ShowCodex.Click += (_, _) => ProviderVisibilityChanged?.Invoke(CodexUsageProvider.ProviderId, ShowCodex.IsChecked == true);
+        ShowClaude.Click += (_, _) => ProviderVisibilityChanged?.Invoke(ClaudeUsageProvider.ProviderId, ShowClaude.IsChecked == true);
+    }
+
+    private void Bind(ToolStripMenuItem item, ButtonBase control)
+    {
+        _bindings.Add((item, control));
+        control.Click += (_, _) => { if (item.Available && item.Enabled) item.PerformClick(); };
+    }
+
+    public void Present(IReadOnlySet<string> hiddenProviders)
+    {
+        foreach (var (item, control) in _bindings)
+        {
+            control.Content = item.Text;
+            control.Visibility = item.Available ? Visibility.Visible : Visibility.Collapsed;
+            control.IsEnabled = item.Enabled;
+            if (control is CheckBox option) option.IsChecked = item.Checked;
+        }
+        ShowCodex.IsChecked = !hiddenProviders.Contains(CodexUsageProvider.ProviderId);
+        ShowClaude.IsChecked = !hiddenProviders.Contains(ClaudeUsageProvider.ProviderId);
+    }
+
+    public void UpdateTheme(AppTheme theme, double? textScale = null)
+    {
+        _textScale = textScale ?? AppTheme.TextScale;
+        _theme.Apply(theme, _textScale);
+        if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
+    }
+
+    public void ShowOn(Rectangle work)
+    {
+        DesktopWindow.Move(this, work.Location);
+        Fit(work, center: true);
+        Show();
+        Fit(work, center: true);
+        Activate();
+        HeaderClose.Focus();
+    }
+
+    private void Fit(Rectangle work, bool center)
+    {
+        var scale = DesktopWindow.Scale(this);
+        Width = Math.Min(440 * Math.Max(1, _textScale * .8), work.Width / scale);
+        var maxHeight = Math.Max(1, work.Height / scale - 12);
+        Frame.MaxHeight = maxHeight;
+        Frame.Measure(new System.Windows.Size(Width, maxHeight));
+        var width = (int)Math.Ceiling(Width * scale);
+        var height = (int)Math.Ceiling(Math.Min(maxHeight, Frame.DesiredSize.Height) * scale);
+        var current = DesktopWindow.Bounds(this);
+        DesktopWindow.Move(this, center
+            ? new System.Drawing.Point(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2)
+            : new System.Drawing.Point(Math.Clamp(current.Left, work.Left, Math.Max(work.Left, work.Right - width)),
+                Math.Clamp(current.Top, work.Top, Math.Max(work.Top, work.Bottom - height))));
+    }
+}
