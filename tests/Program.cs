@@ -1,15 +1,16 @@
-using CodexUsageNotch;
+using AIUsageOverview;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Security.Cryptography;
 using System.Net;
+using System.Diagnostics;
 
 internal static class Tests
 {
     private static int _count;
     private const string Full = "{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":62,\"windowDurationMins\":300,\"resetsAt\":1800000000},\"secondary\":{\"usedPercent\":10,\"windowDurationMins\":10080}}}";
     [STAThread]
-    private static int Main(string[] args) => args.Contains("--ui") ? UiTests.Run()
+    private static int Main(string[] args) => args.Contains("--ui") ? UiTests.Run(args.Contains("--skip-shell-registration"))
         : args.Contains("--live") ? LiveCheck().GetAwaiter().GetResult() : RunAll().GetAwaiter().GetResult();
     private static async Task<int> LiveCheck()
     {
@@ -138,6 +139,117 @@ internal static class Tests
                 }
                 finally { File.Delete(path); Directory.Delete(directory); }
             });
+            Run("legacy settings import is one-time and keeps an explicitly empty tool list", () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-settings-");
+                var legacy = Path.Combine(root.FullName, "old.json");
+                var canonical = Path.Combine(root.FullName, "new.json");
+                try
+                {
+                    File.WriteAllText(legacy, """{"stripPosition":0.29,"stripVisible":false,"taskbarUsageRingEnabled":true}""");
+                    var first = new UserPreferences(canonical, legacy);
+                    first.Load();
+                    Check(first.StripPosition == 0.29 && !first.StripVisible && first.RingEnabled &&
+                        first.EnabledProviders?.SetEquals(["codex"]) == true);
+                    first.EnabledProviders!.Clear();
+                    Check(first.Save());
+                    var second = new UserPreferences(canonical, legacy);
+                    second.Load();
+                    Check(second.EnabledProviders?.Count == 0 && File.ReadAllText(legacy).Contains("0.29"));
+                    second.EnabledProviders!.Add("third-tool");
+                    Check(second.Save());
+                    first.Load();
+                    Check(first.EnabledProviders?.SetEquals(["third-tool"]) == true);
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            await RunAsync("coordinator routes lifecycle to three providers and drops removed events", async () =>
+            {
+                var coordinator = new UsageProviders();
+                var first = new FakeUsageProvider("first");
+                var second = new FakeUsageProvider("second");
+                var third = new FakeUsageProvider("third");
+                var changes = 0;
+                coordinator.Changed += () => changes++;
+                coordinator.Add(first);
+                coordinator.Add(second);
+                coordinator.Add(third);
+                coordinator.Refresh();
+                coordinator.Remove(second.Id);
+                second.Publish();
+                coordinator.Resume();
+                Check(coordinator.Find(first.Id) == first && coordinator.Find(second.Id) is null && coordinator.Find(third.Id) == third);
+                Check(first.Refreshes == 2 && second.Refreshes == 1 && third.Refreshes == 2 && changes == 1);
+                var thirdView = third.View(DateTimeOffset.UtcNow);
+                Check(thirdView.Windows.Count == 3 && thirdView.Primary?.Remaining == 70 && thirdView.Details.Count() == 2);
+                await coordinator.DisposeAsync();
+                Check(first.Disposed && second.Disposed && third.Disposed);
+            });
+            await RunAsync("Claude bridge preserves custom settings and exports only changed quota windows", async () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-claude-");
+                try
+                {
+                    var setup = new ClaudeSetup(Path.Combine(root.FullName, "config"), Path.Combine(root.FullName, "data"));
+                    setup.Install();
+                    var owned = File.ReadAllText(setup.SettingsPath);
+                    using (var settings = JsonDocument.Parse(owned))
+                        Check(settings.RootElement.GetProperty("statusLine").GetProperty("command").GetString() == setup.Command);
+                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}},"cwd":"not-exported"}""");
+                    var first = File.ReadAllText(setup.ReportPath);
+                    Check(!first.Contains("not-exported"));
+                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}}}""");
+                    Check(first == File.ReadAllText(setup.ReportPath));
+                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":42.5,"resets_at":"not-exported"}}}""");
+                    var raw = File.ReadAllText(setup.ReportPath);
+                    Check(raw != first && !raw.Contains("not-exported"));
+                    var now = DateTimeOffset.UtcNow;
+                    using (var stream = File.OpenRead(setup.ReportPath))
+                    {
+                        var report = ClaudeReport.Read(stream, now);
+                        Check(report.Windows.Count == 1 && report.Windows[0].Reading.Remaining == 57 && report.Windows[0].Reading.ResetsAt is null);
+                    }
+                    await using var provider = new ClaudeUsageProvider(setup, () => { });
+                    provider.Refresh();
+                    Check(provider.View(now).Primary?.Remaining == 57 && provider.View(now.AddHours(1)).Stale);
+                    var custom = """{"statusLine":{"type":"command","command":"keep existing"},"other":true}""";
+                    File.WriteAllText(setup.SettingsPath, custom);
+                    Check(setup.HasCustomStatusLine());
+                    Throws<InvalidOperationException>(setup.Install);
+                    setup.Disconnect();
+                    Check(File.ReadAllText(setup.SettingsPath) == custom && !File.Exists(setup.ReportPath));
+                    File.WriteAllText(setup.SettingsPath, owned);
+                    setup.Disconnect();
+                    using var remaining = JsonDocument.Parse(File.ReadAllText(setup.SettingsPath));
+                    Check(!remaining.RootElement.TryGetProperty("statusLine", out _));
+
+                    async Task Export(string json)
+                    {
+                        var start = new ProcessStartInfo("powershell.exe")
+                        {
+                            RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true
+                        };
+                        foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", setup.ScriptPath })
+                            start.ArgumentList.Add(argument);
+                        using var process = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start.");
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                        await process.StandardInput.WriteLineAsync(json);
+                        process.StandardInput.Close();
+                        try { await process.WaitForExitAsync(timeout.Token); }
+                        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
+                        Check(process.ExitCode == 0);
+                    }
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            Run("dual tooltip identifies each provider within the native limit", () =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var codex = CodexUsageProvider.ToView(PreviewRenderer.Sample, now);
+                var claude = PreviewRenderer.ClaudeSample(now);
+                var text = UsageTooltip.Format([codex, claude], now);
+                Check(text.Length <= 127 && text.Contains("Codex · 38% left") && text.Contains("Claude Code · 73% left"));
+            });
             Run("update selects the matching edition and a newer stable version", () =>
             {
                 const string digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -158,9 +270,64 @@ internal static class Tests
                 Check(AppVersion.Display(new Version(1, 2, 6, 0)) == "1.2.6" &&
                     AppVersion.Display(new Version(1, 2, 6, 1)) == "1.2.6.1");
             });
+            Run("v2 manifests support direct legacy downloads and canonical downloads by edition", () =>
+            {
+                const string tag = "v2.0.1.1";
+                const string url = "https://github.com/pHorvat/AI-Usage-Overview/releases/download/" + tag + "/";
+                var payload = JsonSerializer.Serialize(new
+                {
+                    tag_name = tag,
+                    assets = new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe", "AIUsageOverview.exe", "AIUsageOverview-lite.exe" }
+                        .Select(name => new { name, browser_download_url = url + name, digest = "sha256:" + new string('a', 64) })
+                });
+                using var document = JsonDocument.Parse(payload);
+                foreach (var legacy in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe" })
+                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 2))?.Download.AbsoluteUri == url + legacy);
+                foreach (var edition in Enum.GetValues<ReleaseEdition>())
+                {
+                    var canonical = ReleaseUpdater.AssetName(edition);
+                    Check(ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0))?.Download.AbsoluteUri == url + canonical);
+                }
+            });
+            Run("update replaces the installed path and rolls back a failed restart", () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-replace-");
+                try
+                {
+                    foreach (var name in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe", "AIUsageOverview.exe", "AIUsageOverview-lite.exe" })
+                    {
+                        var executable = Path.Combine(root.FullName, name);
+                        var staged = executable + ".update-test.exe";
+                        File.WriteAllText(executable, "v1");
+                        File.WriteAllText(staged, "v2");
+                        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
+                        var called = false;
+                        var exit = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash, (path, verifyStartup) =>
+                        {
+                            called = path == executable && verifyStartup && File.ReadAllText(path) == "v2";
+                            return called;
+                        }, _ => throw new Exception("Update failed."));
+                        Check(exit == 0 && called && File.ReadAllText(executable) == "v2");
+
+                        File.WriteAllText(staged, "v3");
+                        hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
+                        var restored = false;
+                        string? failure = null;
+                        exit = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash, (path, verifyStartup) =>
+                        {
+                            if (verifyStartup) return false;
+                            restored = path == executable && File.ReadAllText(path) == "v2";
+                            return restored;
+                        }, message => failure = message);
+                        Check(exit == 1 && restored && failure?.Contains("previous version was restarted") == true);
+                        Check(!File.Exists(staged) && !Directory.EnumerateFiles(root.FullName, "*.backup-*").Any());
+                    }
+                }
+                finally { root.Delete(recursive: true); }
+            });
             await RunAsync("update verifies the downloaded executable and removes corrupt staging", async () =>
             {
-                var source = Path.Combine(AppContext.BaseDirectory, "CodexUsageNotch.Tests.exe");
+                var source = Path.Combine(AppContext.BaseDirectory, "AIUsageOverview.Tests.exe");
                 var bytes = await File.ReadAllBytesAsync(source);
                 var hash = Convert.ToHexString(SHA256.HashData(bytes));
                 var directory = Path.Combine(Path.GetTempPath(), "CodexUsageNotch-update-test-" + Guid.NewGuid());
@@ -168,7 +335,7 @@ internal static class Tests
                 try
                 {
                     using var client = new HttpClient(new StaticResponseHandler(bytes));
-                    var executable = Path.Combine(directory, "CodexUsageNotch.Tests.exe");
+                    var executable = Path.Combine(directory, "AIUsageOverview.Tests.exe");
                     var update = new ReleaseUpdate(new Version(1, 0, 0), new Uri("https://example.com/release.exe"), hash);
                     var staged = await ReleaseUpdater.DownloadAsync(update, executable, new Progress<int>(), default, client);
                     Check(File.Exists(staged) && Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(staged))) == hash);
@@ -206,9 +373,9 @@ internal static class Tests
                 var state = new UsageState(new UsageSnapshot(
                     new UsageWindow(25, now.AddHours(2), 300),
                     new UsageWindow(60, now.AddDays(3), 10080), null), ConnectionStatus.Ready, now);
-                var tip = UsageTooltip.Format(state, now);
+                var tip = UsageTooltip.Format([CodexUsageProvider.ToView(state, now)], now);
                 Check(tip.Contains("75% left") && tip.Contains("40% left") && tip.Contains("Resets in") && tip.Length <= 127);
-                Check(UsageTooltip.Format(state with { Status = ConnectionStatus.Retrying }, now).Contains("last known"));
+                Check(UsageTooltip.Format([CodexUsageProvider.ToView(state with { Status = ConnectionStatus.Retrying }, now)], now).Contains("last known"));
             });
             Run("popup clamps on negative-coordinate and edge monitors", () =>
             {
@@ -430,6 +597,24 @@ internal static class Tests
     }
     private static UsageUpdate Parse(string json) { using var doc = JsonDocument.Parse(json); return UsageUpdate.Parse(doc.RootElement); }
     private static void Check(bool condition) { if (!condition) throw new Exception("Assertion failed"); }
+    private sealed class FakeUsageProvider(string id) : IUsageProvider
+    {
+        public string Id => id;
+        public string Name => id;
+        public int Refreshes { get; private set; }
+        public bool Disposed { get; private set; }
+        public event Action? Changed;
+        public ProviderView View(DateTimeOffset now) => new(Name, ProviderStatus.Ready, "Updated",
+            [new("short", new(10, now, 60)), new("daily", new(20, now, 1440)), new("monthly", new(30, now, 43200))], "monthly");
+        public void Connect() { }
+        public void Refresh() => Refreshes++;
+        public void Resume() => Refresh();
+        public void Tick(DateTimeOffset now) { }
+        public void UpdateTheme(AppTheme theme) { }
+        public void Publish() => Changed?.Invoke();
+        public void Abort() => Disposed = true;
+        public ValueTask DisposeAsync() { Abort(); return ValueTask.CompletedTask; }
+    }
     private static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static void Run(string name, Action test) { test(); Console.WriteLine("PASS " + name); _count++; }

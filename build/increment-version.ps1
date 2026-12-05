@@ -1,4 +1,4 @@
-param([string]$ProjectFile = (Join-Path (Join-Path $PSScriptRoot '..') 'CodexUsageNotch.csproj'))
+param([string]$ProjectFile = (Join-Path (Join-Path $PSScriptRoot '..') 'AIUsageOverview.csproj'))
 $ErrorActionPreference = 'Stop'
 
 $path = [IO.Path]::GetFullPath($ProjectFile)

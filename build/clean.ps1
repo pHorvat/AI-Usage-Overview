@@ -11,7 +11,7 @@ $relativePaths = if ($StagingOnly) { @('build\staging') } else { @(
 $targets = @($relativePaths | ForEach-Object { Join-Path $projectRoot $_ })
 if (-not $StagingOnly) {
     $targets += @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*smoke*.txt' -File | Select-Object -ExpandProperty FullName)
-    foreach ($name in @('CodexUsageNotch', 'CodexUsageNotch-lite')) {
+    foreach ($name in @('AIUsageOverview', 'AIUsageOverview-lite', 'CodexUsageNotch', 'CodexUsageNotch-lite')) {
         $targets += Join-Path $projectRoot ($name + '.exe.previous')
         $targets += Join-Path $projectRoot ($name + '.exe.new')
     }

@@ -1,14 +1,8 @@
 using System.Text.Json;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal enum ConnectionStatus { Connecting, Ready, Retrying, MissingCodex, NeedsLogin, SigningIn, LoginFailed }
-internal sealed record UsageWindow(int UsedPercent, DateTimeOffset? ResetsAt, long? DurationMinutes)
-{
-    public int Remaining => Math.Clamp(100 - UsedPercent, 0, 100);
-}
-
-// Presence flags distinguish omitted notification fields from explicit nulls.
 internal sealed record WindowUpdate(int UsedPercent, DateTimeOffset? ResetsAt, long? DurationMinutes, bool HasReset, bool HasDuration)
 {
     public UsageWindow Apply(UsageWindow? old) => new(UsedPercent,
@@ -90,6 +84,7 @@ internal sealed record UsageState(UsageSnapshot? Snapshot, ConnectionStatus Stat
 }
 internal sealed record RecoveryInfo(string Cause, bool Trying, DateTimeOffset? NextAttempt)
 {
+    public string Details => "Request: account/rateLimits/read via local Codex app-server. Refresh retries now.";
     public static string CauseFor(Exception error) => error switch
     {
         TimeoutException => "Codex did not answer the allowance request in time.",
@@ -104,54 +99,6 @@ internal sealed record RecoveryInfo(string Cause, bool Trying, DateTimeOffset? N
         : NextAttempt is { } at
             ? $"Next: check the Codex connection and request your allowance at {at.ToLocalTime():HH:mm:ss}."
             : "Next: check the Codex connection and request your allowance.";
-}
-internal static class UsageText
-{
-    public static string Window(UsageWindow? window) => window?.DurationMinutes switch
-    {
-        null => "Allowance window",
-        var n when n % 1440 == 0 => $"{n / 1440:N0}-day window",
-        var n when n % 60 == 0 => $"{n / 60:N0}-hour window",
-        var n => $"{n:N0}-minute window"
-    };
-    public static string Reset(DateTimeOffset? at, DateTimeOffset now)
-    {
-        if (at is null) return "Reset time unavailable";
-        var remaining = at.Value - now;
-        if (remaining <= TimeSpan.Zero) return "Awaiting reset update";
-        if (remaining.TotalDays >= 1) return $"Resets in {(int)remaining.TotalDays}d {remaining.Hours}h";
-        return remaining.TotalHours >= 1 ? $"Resets in {(int)remaining.TotalHours}h {remaining.Minutes:D2}m"
-            : $"Resets in {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))}m";
-    }
-    public static string Age(DateTimeOffset? at, DateTimeOffset now) => at is null ? "time unknown"
-        : now - at < TimeSpan.FromMinutes(1) ? "just now"
-        : now - at < TimeSpan.FromHours(1) ? $"{Math.Max(1, (int)(now - at.Value).TotalMinutes)}m ago"
-        : $"{Math.Max(1, (int)(now - at.Value).TotalHours)}h ago";
-}
-internal static class UsageTooltip
-{
-    public static string Format(UsageState state, DateTimeOffset now)
-    {
-        var title = state.IsStale(now) ? "Codex usage (last known)" : "Codex usage";
-        var lines = new List<string> { title };
-        if (state.Snapshot is not { } snapshot || snapshot.Primary is null && snapshot.Secondary is null)
-            lines.Add(state.StatusText(now));
-        else
-        {
-            if (snapshot.Primary is { } primary) AddWindow(primary);
-            if (snapshot.Secondary is { } secondary) AddWindow(secondary);
-        }
-        return string.Join("\n", lines);
-
-        void AddWindow(UsageWindow window)
-        {
-            var summary = $"{UsageText.Window(window)}: {window.Remaining}% left";
-            var reset = UsageText.Reset(window.ResetsAt, now);
-            var full = summary + " · " + reset;
-            if (string.Join("\n", lines).Length + 1 + full.Length <= 127) lines.Add(full);
-            else if (string.Join("\n", lines).Length + 1 + summary.Length <= 127) lines.Add(summary);
-        }
-    }
 }
 internal sealed class RefreshSchedule(TimeProvider? clock = null)
 {

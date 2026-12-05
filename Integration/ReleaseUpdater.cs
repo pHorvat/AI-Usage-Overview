@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed record ReleaseUpdate(Version Version, Uri Download, string Sha256);
+internal enum ReleaseEdition { Portable, Lite }
 
 internal static class ReleaseUpdater
 {
@@ -13,11 +15,16 @@ internal static class ReleaseUpdater
     private const long MaximumDownloadBytes = 300L * 1024 * 1024;
     private static readonly HttpClient Client = CreateClient();
     private static readonly HttpClient DownloadClient = CreateDownloadClient();
+    private static readonly string[] LegacyNames = ["CodexUsageNotch.exe", "CodexUsageNotch-lite.exe"];
+    public static bool IsLegacyName(string executable) => LegacyNames.Contains(Path.GetFileName(executable), StringComparer.OrdinalIgnoreCase);
+    internal static ReleaseEdition InstalledEdition => typeof(ReleaseUpdater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Any(attribute => attribute.Key == "UsageOverviewEdition" && attribute.Value == "Portable") ? ReleaseEdition.Portable : ReleaseEdition.Lite;
+    internal static string AssetName(ReleaseEdition edition) => edition == ReleaseEdition.Lite ? "AIUsageOverview-lite.exe" : "AIUsageOverview.exe";
 
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("CodexUsageNotch", "1.0"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AIUsageOverview", "2.0"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
@@ -29,13 +36,13 @@ internal static class ReleaseUpdater
         return client;
     }
 
-    public static async Task<ReleaseUpdate?> CheckAsync(string executable, Version installed, CancellationToken token)
+    public static async Task<ReleaseUpdate?> CheckAsync(Version installed, CancellationToken token)
     {
         using var response = await Client.GetAsync($"https://api.github.com/repos/{Repository}/releases/latest", token);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(token);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-        return Parse(document.RootElement, Path.GetFileName(executable), installed);
+        return Parse(document.RootElement, AssetName(InstalledEdition), installed);
     }
 
     internal static ReleaseUpdate? Parse(JsonElement release, string edition, Version installed)
@@ -112,7 +119,7 @@ internal static class ReleaseUpdater
     {
         var folder = Path.Combine(UserPreferences.DataDirectory, "updater-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        var helper = Path.Combine(folder, Path.GetFileName(executable));
+        var helper = Path.Combine(folder, AssetName(InstalledEdition));
         try
         {
             File.Copy(executable, helper);
@@ -134,13 +141,14 @@ internal static class ReleaseUpdater
 
     public static void CleanupHelpers()
     {
-        if (!Directory.Exists(UserPreferences.DataDirectory)) return;
-        foreach (var folder in Directory.EnumerateDirectories(UserPreferences.DataDirectory, "updater-*"))
+        var names = LegacyNames.Concat(Enum.GetValues<ReleaseEdition>().Select(AssetName));
+        foreach (var root in new[] { UserPreferences.DataDirectory, UserPreferences.LegacyDataDirectory })
+        foreach (var folder in Directory.Exists(root) ? Directory.EnumerateDirectories(root, "updater-*") : [])
         {
             try
             {
                 if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
-                foreach (var edition in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe" })
+                foreach (var edition in names)
                 {
                     var helper = Path.Combine(folder, edition);
                     if (File.Exists(helper)) File.Delete(helper);
@@ -151,15 +159,19 @@ internal static class ReleaseUpdater
         }
     }
 
-    public static int Apply(string executable, string staged, int oldPid, string sha256)
+    public static int Apply(string executable, string staged, int oldPid, string sha256,
+        Func<string, bool, bool>? restart = null, Action<string>? showError = null)
     {
+        restart ??= Restart;
         var backup = executable + ".backup-" + Guid.NewGuid().ToString("N");
+        var ownsStagedFile = false;
         var replaced = false;
         try
         {
             if (Path.GetDirectoryName(Path.GetFullPath(staged)) != Path.GetDirectoryName(Path.GetFullPath(executable)) ||
                 !Path.GetFileName(staged).StartsWith(Path.GetFileName(executable) + ".update-", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Invalid update location.");
+            ownsStagedFile = true;
             using (var input = File.OpenRead(staged))
                 if (!Convert.ToHexString(SHA256.HashData(input)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Staged release checksum did not match.");
@@ -171,10 +183,7 @@ internal static class ReleaseUpdater
                 catch (IOException) when (attempt < 20) { Thread.Sleep(250); }
             }
             replaced = true;
-            using var started = Process.Start(new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)! });
-            if (started is null) throw new IOException("Updated app did not start.");
-            started.WaitForExit(2000);
-            if (started.HasExited) throw new IOException("Updated app exited during startup.");
+            if (!restart(executable, true)) throw new IOException("Updated app failed during startup.");
             try { File.Delete(backup); }
             catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
             { Diagnostics.Write("update-backup-cleanup", cleanupError); }
@@ -189,24 +198,32 @@ internal static class ReleaseUpdater
             var restarted = false;
             if (restored && File.Exists(executable))
             {
-                try
-                {
-                    using var previous = Process.Start(new ProcessStartInfo(executable)
-                    { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)! });
-                    restarted = previous is not null;
-                }
+                try { restarted = restart(executable, false); }
                 catch (Exception restartError) { Diagnostics.Write("update-restart", restartError); }
             }
             var message = restored
                 ? restarted ? "The update failed. The previous version was restarted." : "The update failed. Your previous executable is still in place; start it manually."
                 : $"The update failed and could not be restored automatically. The backup is at {backup}.";
-            MessageBox.Show(message,
-                "Codex Usage Notch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (showError is not null) showError(message);
+            else MessageBox.Show(message, "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         finally
         {
-            try { if (File.Exists(staged)) File.Delete(staged); } catch (IOException) { }
+            try { if (ownsStagedFile && File.Exists(staged)) File.Delete(staged); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Diagnostics.Write("update-staging-cleanup", error); }
         }
+    }
+
+    private static bool Restart(string executable, bool verifyStartup)
+    {
+        using var process = Process.Start(new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(executable)!
+        });
+        if (process is null) return false;
+        if (!verifyStartup) return true;
+        return !process.WaitForExit(2000);
     }
 }

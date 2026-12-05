@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed class TrayHost : NativeWindow, IDisposable
 {
@@ -8,7 +8,7 @@ internal sealed class TrayHost : NativeWindow, IDisposable
     private readonly uint _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly System.Windows.Forms.Timer _retry = new() { Interval = 5000 };
     private Icon? _icon;
-    private string _text = "Codex usage";
+    private string _text = "AI Usage Overview";
     private bool _added;
     private bool _disposed;
     private Rectangle? _lastBounds;

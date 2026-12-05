@@ -1,11 +1,14 @@
 using System.Drawing.Imaging;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal static class PreviewRenderer
 {
     public static UsageState Sample => new(new(new(62, DateTimeOffset.UtcNow.AddHours(3.5), 300),
         new(10, DateTimeOffset.UtcNow.AddDays(4), 10080), "plus"), ConnectionStatus.Ready, DateTimeOffset.UtcNow);
+    public static ProviderView ClaudeSample(DateTimeOffset now) => new("Claude Code", ProviderStatus.Ready, "Last reported just now",
+        [new("five_hour", new(27, now.AddHours(2), 300)), new("seven_day", new(52, now.AddDays(3), 10080))],
+        "five_hour", ObservedAt: now);
     public static void Render(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -26,15 +29,26 @@ internal static class PreviewRenderer
             ["secondary-only"] = new(new(null, new(25, now.AddDays(2), 10080), null), ConnectionStatus.Ready, now),
             ["long-duration"] = Sample with { Snapshot = new(new(0, now.AddYears(100), long.MaxValue), null, null) }
         };
+        var scenarios = states.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ProviderView>)
+            [CodexUsageProvider.ToView(pair.Value, now, pair.Value.Status == ConnectionStatus.Retrying
+                ? new RecoveryInfo("Codex did not answer the allowance request in time.", false, now.AddSeconds(15)) : null)]);
+        var waiting = new ProviderView("Claude Code", ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
+            ConnectLabel: "Set up Claude Code", CanConnect: true);
+        scenarios.Add("setup", []);
+        scenarios.Add("claude-only", [ClaudeSample(now)]);
+        scenarios.Add("claude-waiting", [waiting]);
+        scenarios.Add("dual", [scenarios["normal"][0], ClaudeSample(now)]);
+        scenarios.Add("dual-waiting", [scenarios["normal"][0], waiting]);
+        scenarios.Add("dual-signing-in", [scenarios["signing-in"][0], ClaudeSample(now)]);
+        scenarios.Add("dual-preview", scenarios["dual"]);
         var report = new List<string>();
         foreach (var (name, theme) in new[] { ("light", AppTheme.Light), ("dark", AppTheme.Night), ("contrast", AppTheme.Contrast) })
         foreach (var scale in new[] { 1f, 1.5f, 2f })
         foreach (var textScale in new[] { 1f, 2f, 2.25f })
-        foreach (var (scenario, state) in states)
+        foreach (var (scenario, views) in scenarios)
         {
             using var card = new UsageCard();
-            card.Present(state, theme, scale, textScale, now, state.Status == ConnectionStatus.Retrying
-                ? new RecoveryInfo("Codex did not answer the allowance request in time.", false, now.AddSeconds(15)) : null);
+            card.Present(views, theme, scale, textScale, now, compact: scenario == "dual-preview");
             using var image = new Bitmap(card.Width, card.Height);
             card.DrawToBitmap(image, card.ClientRectangle);
             var file = $"{name}-{scale * 100:0}-text{textScale * 100:0}-{scenario}.png";

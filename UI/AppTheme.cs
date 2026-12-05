@@ -1,6 +1,6 @@
 using Microsoft.Win32;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Color Border, Color Track, bool Dark, bool HighContrast = false)
 {

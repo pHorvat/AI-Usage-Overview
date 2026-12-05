@@ -1,6 +1,6 @@
 using System.Security.Principal;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal static class Program
 {
@@ -41,8 +41,8 @@ internal static class Program
         {
             Diagnostics.Write("application", error);
             if (smoke) File.AppendAllText(args[1], "error=" + error.GetType().Name + "\n" + error.StackTrace + "\n");
-            if (!smoke) MessageBox.Show("Codex Usage Notch could not start. See diagnostics.log in %LocalAppData%\\CodexUsageNotch.",
-                "Codex Usage Notch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!smoke) MessageBox.Show("AI Usage Overview could not start. See diagnostics.log in %LocalAppData%\\AIUsageOverview.",
+                "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         finally { mutex.ReleaseMutex(); }

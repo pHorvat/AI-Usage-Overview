@@ -1,32 +1,30 @@
 using System.Drawing.Drawing2D;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed class UsageCard : Control
 {
     private sealed record TextRun(string Text, Font Font, Rectangle Bounds, Color Color, TextFormatFlags Flags);
     private readonly List<TextRun> _runs = new();
     private readonly List<Font> _fonts = new();
-    private Rectangle _progress;
-    private Rectangle _dot;
-    private UsageState _state = UsageState.Initial;
+    private readonly List<(Rectangle Bounds, int Remaining, Color Accent)> _bars = new();
+    private readonly List<(Rectangle Bounds, Color Accent)> _dots = new();
     private AppTheme _theme = AppTheme.Current;
     private float _scale = 1;
     private float _textScale = 1;
-    private Color _accent;
     public IReadOnlyList<Rectangle> TextBounds => _runs.Select(x => x.Bounds).ToArray();
     public UsageCard()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         AccessibleRole = AccessibleRole.Grouping;
-        AccessibleName = "Codex usage";
+        AccessibleName = "Usage overview";
         TabStop = false;
     }
-    public void Present(UsageState state, AppTheme theme, float scale, float textScale, DateTimeOffset now, RecoveryInfo? recovery = null)
+    public void Present(IReadOnlyList<ProviderView> views, AppTheme theme, float scale, float textScale, DateTimeOffset now, bool compact = false)
     {
-        _state = state; _theme = theme; _scale = scale; _textScale = textScale;
+        _theme = theme; _scale = scale; _textScale = textScale;
         foreach (var font in _fonts) font.Dispose();
-        _fonts.Clear(); _runs.Clear();
+        _fonts.Clear(); _runs.Clear(); _bars.Clear(); _dots.Clear();
         BackColor = theme.Surface;
         var pad = Px(20);
         var width = Px(332 * Math.Max(1, textScale * .85f));
@@ -35,68 +33,76 @@ internal sealed class UsageCard : Control
         var body = MakeFont(12);
         var bold = MakeFont(12, FontStyle.Bold);
         var small = MakeFont(10.5f);
-        var metric = MakeFont(36, FontStyle.Bold);
+        var metric = MakeFont(views.Count > 1 ? 26 : 36, FontStyle.Bold);
         var caption = MakeFont(10, FontStyle.Bold);
         using var graphics = CreateGraphics();
         var y = Px(17);
-        _accent = state.IsStale(now) ? theme.Muted : state.Snapshot?.Primary is { } p ? theme.Accent(p.Remaining) : theme.Muted;
-        _dot = new Rectangle(pad, y + Px(4), Px(6), Px(6));
-        Add("CODEX USAGE", header, pad + Px(14), y, inner - Px(14), theme.Muted);
-        y += HeightOf(header) + Px(7);
-        if (state.Snapshot?.Primary is { } primary)
+        if (views.Count == 0)
         {
-            var value = primary.Remaining + "%";
-            var size = TextRenderer.MeasureText(graphics, value, metric, Size.Empty, TextFormatFlags.NoPadding);
-            Add(value, metric, pad, y, size.Width, theme.Foreground);
-            Add(state.IsStale(now) ? "LAST KNOWN" : "AVAILABLE", caption, pad + size.Width + Px(9),
-                y + size.Height - HeightOf(caption) - Px(8), inner - size.Width - Px(9), theme.Muted);
-            y += size.Height + Px(7);
-            _progress = new Rectangle(pad, y, inner, Px(6));
-            y += Px(24);
-            Row(UsageText.Window(primary), UsageText.Reset(primary.ResetsAt, now));
-            y += Px(12);
-            var secondary = state.Snapshot.Secondary;
-            Row(secondary is null ? "Long window" : UsageText.Window(secondary), secondary is null ? "Not available" : $"{secondary.Remaining}% left");
-            if (secondary?.ResetsAt is not null)
-            {
-                y += Px(4);
-                y += Add(UsageText.Reset(secondary.ResetsAt, now), small, pad, y, inner, theme.Muted);
-            }
-            y += Px(16);
+            y += Add("AI USAGE OVERVIEW", header, pad, y, inner, theme.Muted) + Px(11);
+            y += Add("Set up a tool to see your remaining allowance.", body, pad, y, inner, theme.Foreground);
         }
-        else
+        foreach (var view in views)
         {
-            _progress = Rectangle.Empty;
-            var title = state.Status switch
+            if (_dots.Count > 0) y += Px(22);
+            var primary = view.Primary;
+            var accent = primary is null || view.Stale ? theme.Muted : theme.Accent(primary.Remaining);
+            _dots.Add((new Rectangle(pad, y + Px(4), Px(6), Px(6)), accent));
+            y += Add($"{view.Name.ToUpperInvariant()} USAGE", header, pad + Px(14), y, inner - Px(14), theme.Muted) + Px(7);
+            if (primary is not null)
             {
-                ConnectionStatus.MissingCodex => "Install Codex",
-                ConnectionStatus.NeedsLogin or ConnectionStatus.SigningIn or ConnectionStatus.LoginFailed => "Connect ChatGPT",
-                ConnectionStatus.Retrying => "Connection interrupted",
-                ConnectionStatus.Ready => "Usage unavailable",
-                _ => "Getting your usage"
-            };
-            y += Add(title, MakeFont(20, FontStyle.Bold), pad, y + Px(4), inner, theme.Foreground) + Px(18);
-            if (state.Snapshot?.Secondary is { } secondary)
-            {
-                Row(UsageText.Window(secondary), $"{secondary.Remaining}% left");
-                y += Px(4);
-                y += Add(UsageText.Reset(secondary.ResetsAt, now), small, pad, y, inner, theme.Muted) + Px(16);
+                var value = primary.Remaining + "%";
+                var size = TextRenderer.MeasureText(graphics, value, metric, Size.Empty, TextFormatFlags.NoPadding);
+                Add(value, metric, pad, y, size.Width, theme.Foreground);
+                Add(view.Stale ? "LAST KNOWN" : "AVAILABLE", caption, pad + size.Width + Px(9),
+                    y + size.Height - HeightOf(caption) - Px(4), inner - size.Width - Px(9), theme.Muted);
+                y += size.Height + Px(7);
+                _bars.Add((new Rectangle(pad, y, inner, Px(6)), primary.Remaining, accent));
+                y += Px(compact ? 14 : 24);
+                Row(UsageText.Window(primary), UsageText.Reset(primary.ResetsAt, now));
+                y += Px(12);
             }
-        }
-        if (state.Status == ConnectionStatus.Retrying)
-        {
-            if (state.Snapshot is not null)
+            else if (!compact)
             {
-                y += Add($"Last known reading: {UsageText.Age(state.UpdatedAt, now)}.", small, pad, y, inner, theme.Muted);
-                y += Px(8);
+                var title = view.Status switch
+                {
+                    ProviderStatus.Missing => $"Install {view.Name}",
+                    ProviderStatus.NeedsLogin or ProviderStatus.SigningIn or ProviderStatus.LoginFailed => view.ConnectLabel ?? "Connect account",
+                    ProviderStatus.Retrying => "Connection interrupted",
+                    ProviderStatus.Ready or ProviderStatus.Unavailable => "Usage unavailable",
+                    ProviderStatus.Waiting => "Waiting for usage",
+                    _ => "Getting your usage"
+                };
+                y += Add(title, MakeFont(20, FontStyle.Bold), pad, y + Px(4), inner, theme.Foreground) + Px(18);
             }
-            y += Add(recovery?.Cause ?? "The allowance request through Codex did not complete.", body, pad, y, inner, theme.Foreground);
-            y += Px(9);
-            y += Add(recovery?.Action ?? "Next: reconnect to Codex and request your allowance.", small, pad, y, inner, theme.Muted);
-            y += Px(7);
-            y += Add("Request: account/rateLimits/read via local Codex app-server. Refresh retries now.", small, pad, y, inner, theme.Muted);
+            if (!compact)
+            {
+                foreach (var detail in view.Details)
+                {
+                    Row(UsageText.Window(detail), $"{detail.Remaining}% left");
+                    if (detail.ResetsAt is not null)
+                    {
+                        y += Px(4);
+                        y += Add(UsageText.Reset(detail.ResetsAt, now), small, pad, y, inner, theme.Muted);
+                    }
+                    y += Px(12);
+                }
+                if (primary is not null && !view.Details.Any() && views.Count == 1)
+                {
+                    Row("Long window", "Not available");
+                    y += Px(12);
+                }
+            }
+            if (view.Recovery is { } recovery && !compact)
+            {
+                if (primary is not null)
+                    y += Add($"Last known reading {UsageText.Age(view.ObservedAt, now)}.", small, pad, y, inner, theme.Muted) + Px(8);
+                y += Add(recovery.Cause, body, pad, y, inner, theme.Foreground) + Px(9);
+                y += Add(recovery.Action, small, pad, y, inner, theme.Muted) + Px(7);
+                y += Add(recovery.Details, small, pad, y, inner, theme.Muted);
+            }
+            else y += Add(view.StatusText, small, pad, y, inner, theme.Muted);
         }
-        else y += Add(state.StatusText(now), small, pad, y, inner, theme.Muted);
         Size = new Size(width, y + Px(18));
         AccessibleDescription = string.Join(". ", _runs.Select(x => x.Text));
         Invalidate();
@@ -133,18 +139,22 @@ internal sealed class UsageCard : Control
     {
         e.Graphics.Clear(_theme.Surface);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var dot = new SolidBrush(_accent);
-        e.Graphics.FillEllipse(dot, _dot);
-        if (!_progress.IsEmpty && _state.Snapshot?.Primary is { } primary)
+        foreach (var (bounds, accent) in _dots)
+        {
+            using var brush = new SolidBrush(accent);
+            e.Graphics.FillEllipse(brush, bounds);
+        }
+        foreach (var (progress, remaining, accent) in _bars)
         {
             using var track = new SolidBrush(_theme.Track);
-            using var path = Shape.Round(_progress, _progress.Height / 2);
+            using var path = Shape.Round(progress, progress.Height / 2);
             e.Graphics.FillPath(track, path);
-            if (primary.Remaining > 0)
+            if (remaining > 0)
             {
-                var fill = _progress with { Width = Math.Max(1, (int)Math.Round(_progress.Width * primary.Remaining / 100.0)) };
+                var fill = progress with { Width = Math.Max(1, (int)Math.Round(progress.Width * remaining / 100.0)) };
                 using var filled = Shape.Round(fill, Math.Min(fill.Height, fill.Width) / 2);
-                e.Graphics.FillPath(dot, filled);
+                using var brush = new SolidBrush(accent);
+                e.Graphics.FillPath(brush, filled);
             }
         }
         foreach (var run in _runs) TextRenderer.DrawText(e.Graphics, run.Text, run.Font, run.Bounds, run.Color, run.Flags);

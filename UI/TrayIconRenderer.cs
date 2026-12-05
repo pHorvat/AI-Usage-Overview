@@ -1,39 +1,52 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal static class TrayIconRenderer
 {
-    public static Icon Create(UsageState state, AppTheme theme, bool ring)
+    public static Icon Create(IReadOnlyList<ProviderView> views, AppTheme theme, bool ring)
     {
         using var bitmap = new Bitmap(32, 32);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var color = state.IsStale(DateTimeOffset.UtcNow) || state.Snapshot?.Primary is null ? theme.Muted : theme.Accent(state.Snapshot.Primary.Remaining);
         if (ring)
         {
-            using var track = new Pen(theme.Border, 3);
-            using var fill = new Pen(color, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            graphics.DrawEllipse(track, 2, 2, 28, 28);
-            if (state.Snapshot?.Primary is { Remaining: > 0 } primary) graphics.DrawArc(fill, new Rectangle(2, 2, 28, 28), -90, primary.Remaining * 3.6f);
+            if (views.Count < 2)
+                Arc(views.FirstOrDefault(), -90, 360);
+            else
+            {
+                Arc(views[0], 96, 168);
+                Arc(views[1], -84, 168);
+            }
         }
-        using var stream = typeof(TrayIconRenderer).Assembly.GetManifestResourceStream("CodexUsageNotch.Assets.CodexIcon.png")!;
-        using var source = new Bitmap(stream);
-        using var attributes = new ImageAttributes();
-        // Preserve the supplied mark's alpha while adapting its ink to the Windows theme.
-        var ink = theme.Foreground;
-        attributes.SetColorMatrix(new ColorMatrix(new[]
-        {
-            new float[] {0,0,0,0,0}, new float[] {0,0,0,0,0}, new float[] {0,0,0,0,0},
-            new float[] {0,0,0,1,0}, new float[] {ink.R / 255f,ink.G / 255f,ink.B / 255f,0,1}
-        }));
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        graphics.DrawImage(source, ring ? new Rectangle(7, 7, 18, 18) : new Rectangle(3, 3, 26, 26), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
+        DrawMark(graphics, ring ? new Rectangle(7, 7, 18, 18) : new Rectangle(3, 3, 26, 26), theme.Foreground);
         var handle = bitmap.GetHicon();
         try { using var icon = Icon.FromHandle(handle); return (Icon)icon.Clone(); }
         finally { DestroyIcon(handle); }
+
+        void Arc(ProviderView? view, float start, float sweep)
+        {
+            var primary = view?.Primary;
+            var trackColor = view is not null && primary is null ? theme.Muted : theme.Border;
+            using var track = new Pen(trackColor, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            var bounds = new Rectangle(2, 2, 28, 28);
+            graphics.DrawArc(track, bounds, start, sweep);
+            if (primary is not { Remaining: > 0 }) return;
+            var color = view!.Stale ? theme.Muted : theme.Accent(primary.Remaining);
+            using var fill = new Pen(color, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            graphics.DrawArc(fill, bounds, start, sweep * primary.Remaining / 100);
+        }
     }
+
+    private static void DrawMark(Graphics graphics, Rectangle bounds, Color color)
+    {
+        using var stroke = new Pen(color, bounds.Width * .105f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        var baseline = bounds.Top + bounds.Height * .76f;
+        graphics.DrawLine(stroke, bounds.Left + bounds.Width * .22f, baseline, bounds.Left + bounds.Width * .22f, bounds.Top + bounds.Height * .54f);
+        graphics.DrawLine(stroke, bounds.Left + bounds.Width * .50f, baseline, bounds.Left + bounds.Width * .50f, bounds.Top + bounds.Height * .22f);
+        graphics.DrawLine(stroke, bounds.Left + bounds.Width * .78f, baseline, bounds.Left + bounds.Width * .78f, bounds.Top + bounds.Height * .39f);
+    }
+
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr handle);
 }

@@ -1,4 +1,4 @@
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed class UpdateProgressDialog : Form
 {

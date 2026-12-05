@@ -1,24 +1,28 @@
 using Microsoft.Win32;
 using System.Text.Json.Nodes;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal enum StripAlignment { Left, Center, Right }
 
-internal sealed class UserPreferences(string? path = null)
+internal sealed class UserPreferences(string? path = null, string? legacyPath = null)
 {
-    public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
+    public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIUsageOverview");
+    public static string LegacyDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
     private readonly string _path = path ?? Path.Combine(DataDirectory, "settings.json");
+    private readonly string? _legacyPath = legacyPath ?? (path is null ? Path.Combine(LegacyDataDirectory, "settings.json") : null);
     private JsonObject _data = new();
     public bool RingEnabled { get; set; }
     public bool StripVisible { get; set; } = true;
     public double StripPosition { get; set; } = 0.5;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
+    public HashSet<string>? EnabledProviders { get; set; }
     public void Load()
     {
         try
         {
-            _data = JsonNode.Parse(File.ReadAllText(_path)) as JsonObject ?? new();
+            var import = !File.Exists(_path) && _legacyPath is not null && File.Exists(_legacyPath);
+            _data = JsonNode.Parse(File.ReadAllText(import ? _legacyPath! : _path)) as JsonObject ?? new();
             RingEnabled = ReadBool("taskbarUsageRingEnabled", false);
             StripVisible = ReadBool("stripVisible", true);
             var legacyAlignment = _data["stripAlignment"] is JsonValue value && value.TryGetValue<string>(out var name)
@@ -30,7 +34,13 @@ internal sealed class UserPreferences(string? path = null)
             LastUpdateCheckUtc = _data["lastUpdateCheckUtc"] is JsonValue checkedAt && checkedAt.TryGetValue<string>(out var timestamp)
                 && DateTimeOffset.TryParse(timestamp, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
+            EnabledProviders = import ? [CodexUsageProvider.ProviderId] : _data["enabledProviders"] is JsonArray providers
+                ? providers.OfType<JsonValue>().Select(value => value.TryGetValue<string>(out var id) ? id : null)
+                    .OfType<string>().Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal)
+                : null;
+            if (import) Save();
         }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         { Diagnostics.Write("settings-read", e); }
     }
@@ -44,6 +54,8 @@ internal sealed class UserPreferences(string? path = null)
             _data["stripVisible"] = StripVisible;
             _data["stripPosition"] = StripPosition;
             _data["lastUpdateCheckUtc"] = LastUpdateCheckUtc?.ToString("O");
+            if (EnabledProviders is not null)
+                _data["enabledProviders"] = new JsonArray(EnabledProviders.Order(StringComparer.Ordinal).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
             File.WriteAllText(_path + ".tmp", _data.ToJsonString());
             File.Move(_path + ".tmp", _path, true);
             return true;

@@ -33,7 +33,7 @@ jobs:
             git reset --hard origin/main
             if ($LASTEXITCODE -ne 0) { throw 'Could not reset the temporary checkout to main.' }
             $version = & ./build/increment-version.ps1
-            git add CodexUsageNotch.csproj
+            git add AIUsageOverview.csproj
             git commit -m "Bump version to $version"
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the version commit.' }
             git push origin HEAD:main

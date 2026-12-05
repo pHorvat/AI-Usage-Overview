@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal interface IRpcTransport : IDisposable
 {

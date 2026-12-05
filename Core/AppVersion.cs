@@ -1,4 +1,4 @@
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal static class AppVersion
 {

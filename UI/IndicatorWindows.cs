@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed class StripForm : Form
 {
@@ -9,7 +9,7 @@ internal sealed class StripForm : Form
     private Point? _dragStart;
     private int _dragLeft;
     private bool _dragging;
-    private UsageState _state = UsageState.Initial;
+    private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Current;
     public event Action? HoverRequested;
     public event Action? Selected;
@@ -28,7 +28,7 @@ internal sealed class StripForm : Form
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Cursor = Cursors.Hand;
-        AccessibleName = "Codex usage indicator";
+        AccessibleName = "Usage indicator";
         _hover.Tick += (_, _) => { _hover.Stop(); if (_dragStart is null && Bounds.Contains(Cursor.Position)) HoverRequested?.Invoke(); };
         MouseEnter += (_, _) => { if (_dragStart is null) _hover.Start(); };
         MouseLeave += (_, _) => _hover.Stop();
@@ -72,10 +72,10 @@ internal sealed class StripForm : Form
         if (Visible && !SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0213))
             Diagnostics.Write("strip-topmost", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
     }
-    public void Present(UsageState state, AppTheme theme)
+    public void Present(IReadOnlyList<ProviderView> views, AppTheme theme)
     {
-        _state = state; _theme = theme;
-        AccessibleDescription = state.StatusText(DateTimeOffset.UtcNow);
+        _views = views; _theme = theme;
+        AccessibleDescription = UsageTooltip.Format(views, DateTimeOffset.UtcNow);
         Invalidate();
     }
     public void Reposition()
@@ -90,11 +90,24 @@ internal sealed class StripForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(_theme.Track);
-        var primary = _state.Snapshot?.Primary;
-        var stale = _state.IsStale(DateTimeOffset.UtcNow);
-        using var brush = new SolidBrush(primary is null || stale ? _theme.Muted : _theme.Accent(primary.Remaining));
-        var width = primary is null ? Width : Width * primary.Remaining / 100;
-        e.Graphics.FillRectangle(brush, 0, 0, width, Height);
+        if (_views.Count < 2)
+        {
+            Draw(_views.FirstOrDefault(), 0, Width);
+            return;
+        }
+        var gap = Math.Max(2, Height / 2);
+        var half = (Width - gap) / 2;
+        Draw(_views[0], 0, half);
+        Draw(_views[1], half + gap, Width - half - gap);
+        using var divider = new SolidBrush(_theme.Surface);
+        e.Graphics.FillRectangle(divider, half, 0, gap, Height);
+
+        void Draw(ProviderView? view, int left, int width)
+        {
+            var primary = view?.Primary;
+            using var brush = new SolidBrush(primary is null || view!.Stale ? _theme.Muted : _theme.Accent(primary.Remaining));
+            e.Graphics.FillRectangle(brush, left, 0, primary is null ? width : width * primary.Remaining / 100, Height);
+        }
     }
     protected override void Dispose(bool disposing) { if (disposing) _hover.Dispose(); base.Dispose(disposing); }
     [DllImport("user32.dll", SetLastError = true)]
@@ -162,63 +175,82 @@ internal sealed class CardPopup : Form
     internal readonly UsageCard Card = new();
     private readonly Button _refresh = new() { Text = "Refresh", AccessibleName = "Refresh usage", TabIndex = 0 };
     private readonly Button _connect = new() { Text = "Connect ChatGPT", TabIndex = 1 };
-    private readonly Button _move = new() { Text = "Move top indicator", AccessibleName = "Move top indicator", TabIndex = 2 };
+    private readonly Button _connectSecond = new() { TabIndex = 2 };
+    private readonly Button _move = new() { Text = "Move top indicator", AccessibleName = "Move top indicator", TabIndex = 3 };
     private readonly System.Windows.Forms.Timer _watch = new() { Interval = 50 };
+    private readonly Func<Point> _pointerPosition;
     private Func<Rectangle>? _anchor;
     private bool _below;
     private bool _interactive;
     private long? _leftAt;
-    private UsageState _state = UsageState.Initial;
+    private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Current;
-    private RecoveryInfo? _recovery;
     private Font? _buttonFont;
     private bool _layout;
     public event Action? RefreshRequested;
-    public event Action? ConnectRequested;
+    public event Action<int>? ConnectRequested;
     public event Action? MoveRequested;
     public event Action? ReturnFocusRequested;
     public bool Interactive => _interactive;
     protected override bool ShowWithoutActivation => !_interactive;
     protected override CreateParams CreateParams
     { get { var p = base.CreateParams; p.ExStyle |= 0x80; if (!_interactive) p.ExStyle |= 0x08000000; return p; } }
-    public CardPopup()
+    public CardPopup(Func<Point>? pointerPosition = null)
     {
+        _pointerPosition = pointerPosition ?? (() => Cursor.Position);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
         AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual; KeyPreview = true;
-        AccessibleName = "Codex usage details";
-        Controls.AddRange([Card, _refresh, _connect, _move]);
+        AccessibleName = "Usage details";
+        Controls.AddRange([Card, _refresh, _connect, _connectSecond, _move]);
         _refresh.Click += (_, _) => RefreshRequested?.Invoke();
-        _connect.Click += (_, _) => ConnectRequested?.Invoke();
+        _connect.Click += (_, _) => ConnectRequested?.Invoke(0);
+        _connectSecond.Click += (_, _) => ConnectRequested?.Invoke(1);
         _move.Click += (_, _) => MoveRequested?.Invoke();
         Card.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left && !_interactive) Open(_anchor!, _below, true); };
         _watch.Tick += (_, _) => CheckPointer();
         Deactivate += (_, _) => { if (_interactive) Dismiss(); };
-        DpiChanged += (_, _) => { if (!_layout) Present(_state, _theme, _recovery); };
+        DpiChanged += (_, _) => { if (!_layout) Present(_views, _theme); };
     }
     public void Open(Func<Rectangle> anchor, bool below, bool interactive)
     {
         _anchor = anchor; _below = below; _interactive = interactive; _leftAt = null;
         UpdateStyles();
         Location = anchor().Location; // Let Windows select the anchor monitor before measuring fonts.
-        Present(_state, _theme, _recovery);
+        Present(_views, _theme);
         Show();
-        Present(_state, _theme, _recovery);
-        if (interactive) { TrayHost.SetForegroundWindow(Handle); Activate(); _refresh.Focus(); }
+        Present(_views, _theme);
+        if (interactive)
+        {
+            TrayHost.SetForegroundWindow(Handle);
+            Activate();
+            if (!_refresh.Focus()) SelectNextControl(null, true, true, true, true);
+        }
         else _watch.Start();
     }
-    public void Present(UsageState state, AppTheme theme, RecoveryInfo? recovery = null, float? textScaleOverride = null)
+    public void Present(IReadOnlyList<ProviderView> views, AppTheme theme, float? textScaleOverride = null)
     {
         if (_layout) return;
         _layout = true;
         try
         {
-            _state = state; _theme = theme; _recovery = recovery;
+            _views = views; _theme = theme;
             var scale = DeviceDpi / 96f;
             var textScale = textScaleOverride ?? AppTheme.TextScale;
-            _refresh.Visible = _connect.Visible = _move.Visible = _interactive;
-            _refresh.Enabled = state.Status != ConnectionStatus.SigningIn;
-            _connect.Enabled = state.Status != ConnectionStatus.SigningIn;
-            _connect.Text = state.Status == ConnectionStatus.SigningIn ? "Signing in…" : "Connect ChatGPT";
+            var first = views.FirstOrDefault();
+            var second = views.Skip(1).FirstOrDefault();
+            var setup = views.Count == 0;
+            var showRefresh = _interactive && !setup;
+            var showFirst = _interactive && (setup || first?.ConnectLabel is not null);
+            var showSecond = _interactive && (setup || second?.ConnectLabel is not null);
+            _refresh.Visible = showRefresh;
+            _connect.Visible = showFirst;
+            _connectSecond.Visible = showSecond;
+            _move.Visible = _interactive;
+            _refresh.Enabled = views.Any(view => view.CanRefresh);
+            _connect.Enabled = setup || first?.CanConnect == true;
+            _connectSecond.Enabled = setup || second?.CanConnect == true;
+            _connect.Text = setup ? "Set up Codex" : first?.ConnectLabel ?? "";
+            _connectSecond.Text = setup ? "Set up Claude Code" : second?.ConnectLabel ?? "";
             var anchor = _anchor?.Invoke() ?? Bounds;
             var work = Screen.FromRectangle(anchor).WorkingArea;
             var available = new Size(Math.Min(work.Width, MaximumSize.Width > 0 ? MaximumSize.Width : work.Width),
@@ -249,21 +281,33 @@ internal sealed class CardPopup : Form
 
             Size Layout(float layoutScale)
             {
-                Card.Present(state, theme, layoutScale, textScale, DateTimeOffset.UtcNow, recovery);
+                Card.Present(views, theme, layoutScale, textScale, DateTimeOffset.UtcNow, compact: !_interactive && views.Count > 1);
                 var fontSize = 12 * layoutScale * textScale;
                 if (_buttonFont is null || Math.Abs(_buttonFont.Size - fontSize) > .01f)
                 {
                     var oldFont = _buttonFont;
                     _buttonFont = new Font("Segoe UI", fontSize, FontStyle.Regular, GraphicsUnit.Pixel);
-                    _refresh.Font = _connect.Font = _move.Font = _buttonFont;
+                    _refresh.Font = _connect.Font = _connectSecond.Font = _move.Font = _buttonFont;
                     oldFont?.Dispose();
                 }
                 var padding = Math.Max(1, (int)Math.Round(16 * layoutScale));
                 var buttonHeight = Math.Max((int)Math.Round(34 * layoutScale), _buttonFont.Height + padding);
-                _refresh.SetBounds(padding, Card.Height + padding / 2, (Card.Width - padding * 3) / 2, buttonHeight);
-                _connect.SetBounds(_refresh.Right + padding, _refresh.Top, _refresh.Width, buttonHeight);
-                _move.SetBounds(padding, _refresh.Bottom + padding / 2, Card.Width - padding * 2, buttonHeight);
-                return new Size(Card.Width, Card.Height + (_interactive ? buttonHeight * 2 + padding * 2 : 0));
+                if (!_interactive) return Card.Size;
+                var buttons = new List<Button>();
+                if (showRefresh) buttons.Add(_refresh);
+                if (showFirst) buttons.Add(_connect);
+                if (showSecond) buttons.Add(_connectSecond);
+                var y = Card.Height + padding / 2;
+                for (var index = 0; index < buttons.Count; index += 2)
+                {
+                    var paired = index + 1 < buttons.Count;
+                    var width = paired ? (Card.Width - padding * 3) / 2 : Card.Width - padding * 2;
+                    buttons[index].SetBounds(padding, y, width, buttonHeight);
+                    if (paired) buttons[index + 1].SetBounds(width + padding * 2, y, width, buttonHeight);
+                    y += buttonHeight + padding / 2;
+                }
+                _move.SetBounds(padding, y, Card.Width - padding * 2, buttonHeight);
+                return new Size(Card.Width, _move.Bottom + padding);
             }
         }
         finally { _layout = false; }
@@ -271,7 +315,8 @@ internal sealed class CardPopup : Form
     private void CheckPointer()
     {
         if (!Visible || _interactive) { _watch.Stop(); return; }
-        if (Bounds.Contains(Cursor.Position) || (_anchor?.Invoke().Contains(Cursor.Position) ?? false)) { _leftAt = null; return; }
+        var pointer = _pointerPosition();
+        if (Bounds.Contains(pointer) || (_anchor?.Invoke().Contains(pointer) ?? false)) { _leftAt = null; return; }
         _leftAt ??= Environment.TickCount64;
         if (Environment.TickCount64 - _leftAt >= 400) Dismiss();
     }

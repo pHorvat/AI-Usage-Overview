@@ -4,13 +4,13 @@ param([switch]$StageOnly, [switch]$PromoteOnly)
 $ErrorActionPreference = 'Stop'
 if ($StageOnly -and $PromoteOnly) { throw 'Choose either -StageOnly or -PromoteOnly.' }
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$projectFile = Join-Path $projectRoot 'CodexUsageNotch.csproj'
+$projectFile = Join-Path $projectRoot 'AIUsageOverview.csproj'
 $projectVersion = ([xml](Get-Content -LiteralPath $projectFile -Raw)).Project.PropertyGroup.Version
 $stagingRoot = Join-Path $PSScriptRoot 'staging'
 $manifestPath = Join-Path $stagingRoot 'release.json'
 $editions = @(
-    @{ Name = 'CodexUsageNotch'; Folder = 'portable'; SelfContained = 'true' },
-    @{ Name = 'CodexUsageNotch-lite'; Folder = 'lite'; SelfContained = 'false' }
+    @{ Name = 'AIUsageOverview'; LegacyName = 'CodexUsageNotch.exe'; Folder = 'portable'; Edition = 'Portable'; SelfContained = 'true' },
+    @{ Name = 'AIUsageOverview-lite'; LegacyName = 'CodexUsageNotch-lite.exe'; Folder = 'lite'; Edition = 'Lite'; SelfContained = 'false' }
 )
 
 function Invoke-Dotnet([string[]]$Arguments) {
@@ -26,9 +26,12 @@ if (-not $PromoteOnly) {
     foreach ($edition in $editions) {
         $folder = Join-Path $stagingRoot $edition.Folder
         Invoke-Dotnet @('publish', $projectFile, '-c', 'Release', '-r', 'win-x64', '--self-contained', $edition.SelfContained,
-            '-p:PublishSingleFile=true', ('-p:AssemblyName=' + $edition.Name), '-p:RootNamespace=CodexUsageNotch', '-o', $folder)
+            '-p:PublishSingleFile=true', ('-p:AssemblyName=' + $edition.Name), ('-p:UsageOverviewEdition=' + $edition.Edition), '-o', $folder)
         $executable = Join-Path $folder ($edition.Name + '.exe')
-        $artifacts += @{ Name = $edition.Name + '.exe'; Source = $executable; SHA256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash }
+        $artifacts += @{
+            Name = $edition.Name + '.exe'; LegacyName = $edition.LegacyName; Edition = $edition.Edition
+            Source = $executable; SHA256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
+        }
     }
     @{ Version = $projectVersion; BuiltUtc = [DateTimeOffset]::UtcNow.ToString('O'); Artifacts = $artifacts } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
     if ($StageOnly) { Write-Output "Built releases are in $stagingRoot"; exit 0 }
@@ -40,13 +43,13 @@ if ($manifest.Version -ne $projectVersion) { throw 'Staged release version diffe
 if ($manifest.Artifacts.Count -ne 2 -or ($manifest.Artifacts.Name | Select-Object -Unique).Count -ne 2) { throw 'Expected exactly two built editions.' }
 foreach ($edition in $editions) {
     if (Get-Process -Name $edition.Name -ErrorAction SilentlyContinue) {
-        throw 'Exit Codex Usage Notch from its tray menu, then run build-release.ps1 -PromoteOnly. The staged releases are already built.'
+        throw 'Exit AI Usage Overview from its tray menu, then run build-release.ps1 -PromoteOnly. The staged releases are already built.'
     }
 }
 foreach ($artifact in $manifest.Artifacts) {
     $source = [IO.Path]::GetFullPath($artifact.Source)
     if (-not $source.StartsWith($stagingRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Artifact is outside staging.' }
-    if ($artifact.Name -notin @('CodexUsageNotch.exe', 'CodexUsageNotch-lite.exe')) { throw 'Unexpected artifact name.' }
+    if ($artifact.Name -notin @('AIUsageOverview.exe', 'AIUsageOverview-lite.exe')) { throw 'Unexpected artifact name.' }
     if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $artifact.SHA256) { throw 'Staged artifact changed after building.' }
 }
 foreach ($artifact in $manifest.Artifacts) {

@@ -1,4 +1,4 @@
-namespace CodexUsageNotch;
+namespace AIUsageOverview;
 
 internal sealed class NotchApplicationContext : ApplicationContext
 {
@@ -9,7 +9,8 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly ContextMenuStrip _menu = new();
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     private readonly UserPreferences _preferences = new();
-    private readonly RefreshSchedule _schedule = new();
+    private readonly UsageProviders _providers = new();
+    private readonly ClaudeSetup _claude = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
     private readonly ToolStripMenuItem _ring = new("Tray usage ring");
@@ -17,28 +18,21 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _connect = new("Connect ChatGPT…");
     private readonly ToolStripMenuItem _refresh = new("Refresh now");
     private readonly ToolStripMenuItem _move = new("Move top indicator…");
+    private readonly ToolStripMenuItem _manage = new("Manage tools");
+    private readonly ToolStripMenuItem _codexToggle = new("Enable Codex");
+    private readonly ToolStripMenuItem _claudeToggle = new("Set up Claude Code");
     private readonly string? _smokeReport;
     private readonly Func<CodexUsageClient> _clientFactory;
     private readonly Func<Rectangle> _trayBounds;
-    private CodexUsageClient? _client;
-    private LoginDialog? _login;
     private PositionDialog? _positionDialog;
-    private string? _loginId;
-    private DateTimeOffset? _loginStarted;
-    private int _loginAttempt;
-    private UsageState _state = UsageState.Initial;
+    private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Current;
     private DateTimeOffset _nextPaint;
     private DateTimeOffset _nextTopMost;
-    private bool _busy;
     private bool _exit;
     private bool _disposed;
-    private bool _autoLoginOffered;
-    private int _authFailures;
-    private string _retryCause = "The allowance request through Codex did not complete.";
     private string? _iconKey;
-    private Task _operation = Task.CompletedTask;
-    private Task _loginCompletion = Task.CompletedTask;
+    internal IUsageProvider? FindProvider(string id) => _providers.Find(id);
 
     public NotchApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null)
     {
@@ -46,14 +40,25 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _clientFactory = clientFactory ?? (() => new CodexUsageClient());
         _trayBounds = trayBounds ?? _tray.IconBounds;
         _dispatch.CreateControl();
-        if (smokeReport is null) _preferences.Load();
+        if (smokeReport is null && clientFactory is null) _preferences.Load();
+        if (smokeReport is null)
+        {
+            _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find()) ||
+                ReleaseUpdater.IsLegacyName(Application.ExecutablePath) ? [CodexUsageProvider.ProviderId] : [];
+            if (_preferences.EnabledProviders.Contains(CodexUsageProvider.ProviderId)) EnableCodex();
+            if (_preferences.EnabledProviders.Contains(ClaudeUsageProvider.ProviderId)) EnableClaude();
+        }
+        _providers.Changed += Present;
         _visibility.Checked = _preferences.StripVisible;
         _strip.Position = _preferences.StripPosition;
         _ring.Checked = _preferences.RingEnabled;
         _startup.Checked = smokeReport is null && StartupRegistration.IsEnabled();
         _refresh.Click += (_, _) => StartRefresh();
         _move.Click += (_, _) => OpenPositionDialog();
-        _connect.Click += (_, _) => StartLogin();
+        _connect.Click += (_, _) => _providers.Find(CodexUsageProvider.ProviderId)?.Connect();
+        _codexToggle.Click += (_, _) => ToggleCodex();
+        _claudeToggle.Click += (_, _) => ToggleClaude();
+        _manage.DropDownItems.AddRange([_codexToggle, _claudeToggle]);
         _visibility.Click += (_, _) =>
         {
             _preferences.StripVisible = !_preferences.StripVisible;
@@ -65,11 +70,11 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _startup.Click += (_, _) =>
         {
             if (StartupRegistration.TrySetEnabled(!_startup.Checked)) _startup.Checked = !_startup.Checked;
-            else MessageBox.Show("Windows could not update your startup preference.", "Codex Usage Notch", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else MessageBox.Show("Windows could not update your startup preference.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         var exit = new ToolStripMenuItem("Exit"); exit.Click += async (_, _) => await ExitAsync();
         var version = new ToolStripLabel($"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}");
-        _menu.Items.AddRange([_refresh, _move, _connect, new ToolStripSeparator(), _visibility, _ring, _startup, new ToolStripSeparator(), version, exit]);
+        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startup, new ToolStripSeparator(), version, exit]);
         _menu.Closed += (_, _) => _tray.ReturnFocus();
         _tray.Selected += () =>
         {
@@ -99,20 +104,31 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _strip.DragStarted += () => _popup.Dismiss();
         _strip.PositionChanged += SetStripPosition;
         _popup.RefreshRequested += StartRefresh;
-        _popup.ConnectRequested += () => { _popup.Dismiss(); StartLogin(); };
+        _popup.ConnectRequested += index =>
+        {
+            _popup.Dismiss();
+            var provider = OrderedProviders().ElementAtOrDefault(index);
+            if (provider is not null) provider.Connect();
+            else if (index == 0) { ToggleCodex(); _providers.Find(CodexUsageProvider.ProviderId)?.Connect(); }
+            else ConfigureClaude();
+        };
         _popup.MoveRequested += () => { _popup.Dismiss(); _dispatch.BeginInvoke(new Action(OpenPositionDialog)); };
         _popup.ReturnFocusRequested += () => _tray.ReturnFocus();
         _theme.Apply(_menu);
-        _strip.Present(_state, _theme);
+        _strip.Present(_views, _theme);
         if (_preferences.StripVisible) _strip.Show();
         _tick.Tick += (_, _) => Tick(); _tick.Start();
         Present();
         _dispatch.BeginInvoke(new Action(() =>
         {
-            if (_smokeReport is null) { StartRefresh(); _ = CheckForUpdatesAsync(); _ = CleanupUpdateHelpersAsync(); }
+            if (_smokeReport is null)
+            {
+                StartRefresh();
+                if (clientFactory is null) { _ = CheckForUpdatesAsync(); _ = CleanupUpdateHelpersAsync(); }
+            }
             else
             {
-                _state = PreviewRenderer.Sample;
+                _views = [CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)];
                 Present(); OpenPopup(false);
             }
         }));
@@ -131,7 +147,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         try
         {
             var installed = typeof(NotchApplicationContext).Assembly.GetName().Version ?? new Version(0, 0, 0);
-            update = await ReleaseUpdater.CheckAsync(Application.ExecutablePath, installed, _shutdown.Token);
+            update = await ReleaseUpdater.CheckAsync(installed, _shutdown.Token);
             _preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
             if (!_preferences.Save()) Diagnostics.Write("update-check-setting");
         }
@@ -142,7 +158,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             return;
         }
         if (_exit || update is null) return;
-        var answer = MessageBox.Show($"Codex Usage Notch v{AppVersion.Display(update.Version)} is available. Download and install it now?",
+        var answer = MessageBox.Show($"AI Usage Overview v{AppVersion.Display(update.Version)} is available. Download and install it now?",
             "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes || _exit) return;
 
@@ -167,7 +183,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             Diagnostics.Write("update-download", error);
             dialog.Hide();
             MessageBox.Show("The update could not be installed. The current app is unchanged. Please try again later or download it from GitHub Releases.",
-                "Codex Usage Notch", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -180,7 +196,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
     }
     private void SavePreferences()
     {
-        if (!_preferences.Save()) MessageBox.Show("Your display preference works for this session, but could not be saved.", "Codex Usage Notch", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!_preferences.Save()) MessageBox.Show("Your display preference works for this session, but could not be saved.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
     private void SetStripPosition(double position)
     {
@@ -217,143 +233,77 @@ internal sealed class NotchApplicationContext : ApplicationContext
         try { _dispatch.BeginInvoke(new Action(() => { if (!_exit) action(); })); }
         catch (InvalidOperationException) { }
     }
-    private CodexUsageClient Client()
+    private void EnableCodex() => _providers.Add(new CodexUsageProvider(Post, _clientFactory));
+    private void EnableClaude() => _providers.Add(new ClaudeUsageProvider(_claude, ConfigureClaude));
+    private IEnumerable<IUsageProvider> OrderedProviders() => _providers.Active.OrderBy(provider => provider.Id == CodexUsageProvider.ProviderId ? 0 : 1);
+    private void StartRefresh() { if (!_exit && _smokeReport is null) _providers.Refresh(); }
+
+    private void ToggleCodex()
     {
-        if (_client is not null) return _client;
-        var client = _clientFactory();
-        _client = client;
-        client.UsageUpdated += read => Post(() =>
-        {
-            if (!ReferenceEquals(client, _client) || read.AccountGeneration != client.AccountGeneration || read.ConnectionGeneration != client.ConnectionGeneration || _loginId is not null) return;
-            var snapshot = read.Update.Apply(_state.Snapshot, read.Full);
-            if (!read.Full) _schedule.Changed(snapshot);
-            _state = new(snapshot, ConnectionStatus.Ready, DateTimeOffset.UtcNow);
-            Present();
-        });
-        client.AccountChanged += generation => Post(() =>
-        {
-            if (!ReferenceEquals(client, _client) || generation != client.AccountGeneration) return;
-            _state = new(null, _loginId is null ? ConnectionStatus.Connecting : ConnectionStatus.SigningIn, null);
-            _schedule.Now(); Present();
-        });
-        client.Disconnected += generation => Post(() =>
-        {
-            if (!ReferenceEquals(client, _client) || generation != client.ConnectionGeneration) return;
-            if (_loginId is not null || _state.Status is ConnectionStatus.NeedsLogin or ConnectionStatus.SigningIn or ConnectionStatus.LoginFailed) return;
-            _retryCause = "The local Codex app-server connection closed.";
-            _state = _state with { Status = ConnectionStatus.Retrying };
-            if (!_busy) _schedule.Failed();
-            Present();
-        });
-        return client;
+        SetEnabled(CodexUsageProvider.ProviderId, EnableCodex);
     }
-    private void StartRefresh() { if (!_busy && !_exit && _loginId is null && _smokeReport is null) _operation = RefreshAsync(); }
-    private async Task RefreshAsync()
+
+    private void ToggleClaude()
     {
-        _busy = true; Present();
-        var offerLogin = false;
-        var client = Client();
+        if (_providers.Find(ClaudeUsageProvider.ProviderId) is null) { ConfigureClaude(); return; }
         try
         {
-            var read = await client.ReadRateLimitsAsync(_shutdown.Token);
-            if (_exit || !ReferenceEquals(client, _client) || read.AccountGeneration != client.AccountGeneration || read.ConnectionGeneration != client.ConnectionGeneration) return;
-            if (!client.Connected) throw new IOException("Codex disconnected.");
-            _authFailures = 0;
-            _schedule.Succeeded(read.Update.Apply(_state.Snapshot, true));
+            _claude.Disconnect();
         }
-        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
-        catch (Exception error)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            if (_exit) return;
-            Diagnostics.Write("usage-refresh", error);
-            _retryCause = RecoveryInfo.CauseFor(error);
-            _schedule.Failed();
-            if (error is RpcFailure { NeedsLogin: true } && ++_authFailures >= 2)
-            {
-                _state = new(null, ConnectionStatus.NeedsLogin, null);
-                offerLogin = !_autoLoginOffered; _autoLoginOffered = true;
-            }
-            else
-            {
-                if (error is not RpcFailure { NeedsLogin: true }) _authFailures = 0;
-                _state = _state with { Status = error is System.ComponentModel.Win32Exception { NativeErrorCode: 2 } ? ConnectionStatus.MissingCodex : ConnectionStatus.Retrying };
-            }
+            Diagnostics.Write("claude-disconnect", error);
+            ShowClaudeMessage("Claude Code will be disabled in AI Usage Overview. Check your Claude Code settings to remove any remaining export command.");
         }
-        finally { _busy = false; if (!_exit) Present(); }
-        if (offerLogin) Post(StartLogin);
+        finally { SetEnabled(ClaudeUsageProvider.ProviderId, EnableClaude); }
     }
-    private void StartLogin()
+
+    private void SetEnabled(string id, Action enable)
     {
-        if (_busy || _exit || _smokeReport is not null) return;
-        if (_loginId is not null) { _login?.Activate(); return; }
-        _operation = LoginAsync();
-    }
-    private async Task LoginAsync()
-    {
-        var attempt = ++_loginAttempt;
-        _busy = true; _autoLoginOffered = true;
-        _state = new(null, ConnectionStatus.SigningIn, null); Present();
-        try
-        {
-            if (_login is null)
-            {
-                var dialog = new LoginDialog(); _login = dialog;
-                dialog.RetryRequested += StartLogin;
-                dialog.FormClosed += (_, _) =>
-                {
-                    if (!ReferenceEquals(_login, dialog)) return;
-                    _login = null;
-                    if (!_exit && (_loginId is not null || _busy)) _operation = CancelLoginAsync();
-                };
-            }
-            _login.SetPending(); _login.Show();
-            var client = Client();
-            var login = await client.StartLoginAsync(_shutdown.Token);
-            if (_exit || attempt != _loginAttempt) return;
-            _loginId = login.Id; _loginStarted = DateTimeOffset.UtcNow;
-            if (!login.Completion.IsCompleted) _login.SetLogin(login.Url);
-            _loginCompletion = ObserveLoginAsync(client, login);
-        }
-        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (_exit || attempt != _loginAttempt) return;
-            Diagnostics.Write("login-start", error);
-            _loginId = null; _loginStarted = null;
-            _state = new(null, error is System.ComponentModel.Win32Exception { NativeErrorCode: 2 } ? ConnectionStatus.MissingCodex : ConnectionStatus.LoginFailed, null);
-            _login?.SetFailure();
-        }
-        finally { if (attempt == _loginAttempt) _busy = false; if (!_exit) Present(); }
-    }
-    private async Task ObserveLoginAsync(CodexUsageClient client, LoginStart login)
-    {
-        var success = false;
-        try { success = await login.Completion; }
-        catch (OperationCanceledException) { }
-        if (_exit || !ReferenceEquals(client, _client) || _loginId != login.Id) return;
-        _loginId = null; _loginStarted = null;
-        if (success)
-        {
-            _authFailures = 0;
-            _state = UsageState.Initial;
-            var dialog = _login; _login = null; dialog?.Close(); dialog?.Dispose();
-            _schedule.Now();
-        }
-        else
-        {
-            _state = UsageState.Initial with { Status = ConnectionStatus.LoginFailed };
-            _login?.SetFailure(); _login?.Show();
-        }
+        if (_exit || _preferences.EnabledProviders is not { } enabled) return;
+        if (enabled.Add(id)) enable();
+        else _providers.Remove(id);
+        SavePreferences();
+        StartRefresh();
         Present();
     }
-    private async Task CancelLoginAsync()
+
+    private void ConfigureClaude()
     {
-        ++_loginAttempt;
-        _busy = true; _loginId = null; _loginStarted = null;
-        var client = _client; _client = null;
-        try { if (client is not null) await client.DisposeAsync(); }
-        finally { _busy = false; _state = new(null, ConnectionStatus.NeedsLogin, null); if (!_exit) Present(); }
+        if (_exit || _preferences.EnabledProviders is not { } enabled) return;
+        try
+        {
+            var custom = _claude.HasCustomStatusLine();
+            var introduction = _claude.IsInstalled ? "" : "Install and sign in to Claude Code before starting a session.\n\n";
+            var instructions = custom
+                ? "Claude Code already has a custom status line. This will install a local export script and let you copy its command for your existing script. Keep your existing terminal output."
+                : $"Install a local usage script and configure Claude Code to run it?\n\nSettings file\n{_claude.SettingsPath}\n\nCommand\n{_claude.Command}";
+            if (MessageBox.Show(introduction + instructions, "Set up Claude Code", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            if (custom) _claude.InstallScript();
+            else _claude.Install();
+            if (enabled.Add(ClaudeUsageProvider.ProviderId))
+            {
+                EnableClaude();
+                SavePreferences();
+            }
+            StartRefresh();
+            Present();
+            if (custom)
+            {
+                Clipboard.SetText(_claude.Command);
+                ShowClaudeMessage("The export command is on your clipboard. Pass the original status-line JSON to that command’s standard input and keep printing your current status line.");
+            }
+            else ShowClaudeMessage("Use Claude Code normally. Your allowance appears here after Claude Code reports it in a session.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        {
+            Diagnostics.Write("claude-setup", error);
+            ShowClaudeMessage("Claude Code setup could not finish. Check your settings file and try again.");
+        }
     }
+
+    private static void ShowClaudeMessage(string message) => MessageBox.Show(message, "Claude Code", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
     private void Tick()
     {
         if (_exit) return;
@@ -361,46 +311,51 @@ internal sealed class NotchApplicationContext : ApplicationContext
         {
             var work = Screen.PrimaryScreen!.WorkingArea;
             var stripAtTopCenter = _strip.Location == StripPlacement.Place(work, _strip.Width, 0.5);
-            File.WriteAllText(_smokeReport, $"trayRegistered={_tray.Registered}\nstripAtTopCenter={stripAtTopCenter}\ncardWidth={_popup.Card.Width}\ncardHeight={_popup.Card.Height}\npreviewInteractive={_popup.Interactive}\n");
+            File.WriteAllText(_smokeReport, $"edition={ReleaseUpdater.InstalledEdition}\ntrayRegistered={_tray.Registered}\nstripAtTopCenter={stripAtTopCenter}\ncardWidth={_popup.Card.Width}\ncardHeight={_popup.Card.Height}\npreviewInteractive={_popup.Interactive}\n");
             _ = ExitAsync(); return;
         }
-        if (_loginStarted is { } began && DateTimeOffset.UtcNow - began > TimeSpan.FromMinutes(5))
-        { _login?.SetFailure(); _operation = CancelLoginAsync(); }
+        _providers.Tick(DateTimeOffset.UtcNow);
         if (DateTimeOffset.UtcNow >= _nextPaint) { Present(); _nextPaint = DateTimeOffset.UtcNow.AddSeconds(30); }
         if (DateTimeOffset.UtcNow >= _nextTopMost)
         { _strip.RestoreTopMost(); _nextTopMost = DateTimeOffset.UtcNow.AddSeconds(5); }
-        if (_schedule.Due && _state.Status is not (ConnectionStatus.NeedsLogin or ConnectionStatus.SigningIn or ConnectionStatus.LoginFailed)) StartRefresh();
     }
     private void OpenPopup(bool interactive)
     { PresentPopup(); _popup.Open(_trayBounds, false, interactive); }
-    private void PresentPopup() => _popup.Present(_state, _theme, _state.Status == ConnectionStatus.Retrying
-        ? new RecoveryInfo(_retryCause, _busy, _schedule.Next == DateTimeOffset.MinValue ? null : _schedule.Next)
-        : null);
+    private void PresentPopup() => _popup.Present(_views, _theme);
     private void Present()
     {
-        _strip.Present(_state, _theme);
+        if (_exit) return;
+        var now = DateTimeOffset.UtcNow;
+        if (_smokeReport is null) _views = OrderedProviders().Select(provider => provider.View(now)).ToArray();
+        _strip.Present(_views, _theme);
         if (_popup.Visible) PresentPopup();
-        _refresh.Enabled = !_busy && _loginId is null;
-        _connect.Enabled = !_busy;
-        var text = UsageTooltip.Format(_state, DateTimeOffset.UtcNow);
+        _refresh.Enabled = _views.Any(view => view.CanRefresh);
+        _connect.Visible = _providers.Find(CodexUsageProvider.ProviderId) is not null;
+        _connect.Enabled = _views.FirstOrDefault()?.CanConnect == true;
+        _codexToggle.Checked = _providers.Find(CodexUsageProvider.ProviderId) is not null;
+        _codexToggle.Text = _codexToggle.Checked ? "Disable Codex" : "Enable Codex";
+        _claudeToggle.Checked = _providers.Find(ClaudeUsageProvider.ProviderId) is not null;
+        _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
+        var text = UsageTooltip.Format(_views, now);
         var iconTheme = AppTheme.Taskbar;
-        var key = $"{text}|{_preferences.RingEnabled}|{iconTheme}";
+        var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}"));
+        var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{iconTheme}";
         if (_iconKey != key)
-        { _tray.Update(TrayIconRenderer.Create(_state, iconTheme, _preferences.RingEnabled), text); _iconKey = key; }
+        { _tray.Update(TrayIconRenderer.Create(_views, iconTheme, _preferences.RingEnabled), text); _iconKey = key; }
     }
     private void UpdateEnvironment()
     {
         _theme = AppTheme.Current; _theme.Apply(_menu);
-        _login?.UpdateTheme(_theme);
+        _providers.UpdateTheme(_theme);
         _positionDialog?.UpdateTheme(_theme);
         _strip.Reposition(); _strip.RestoreTopMost(); Present();
     }
     private void OnResumed()
     {
-        if (_exit || _state.Status is ConnectionStatus.NeedsLogin or ConnectionStatus.SigningIn or ConnectionStatus.LoginFailed) return;
+        if (_exit) return;
         _strip.RestoreTopMost();
-        _retryCause = "Windows resumed. The allowance reading needs to be checked again.";
-        _schedule.Now(); _state = _state with { Status = ConnectionStatus.Retrying }; Present(); StartRefresh();
+        _providers.Resume();
+        Present();
     }
     internal async Task ExitAsync()
     {
@@ -408,14 +363,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _exit = true; _tick.Stop(); _shutdown.Cancel();
         _popup.Dismiss(); _strip.Hide(); _menu.Close();
         _positionDialog?.Close();
-        _login?.Close();
-        var client = _client; _client = null;
-        try
-        {
-            if (client is not null) await client.DisposeAsync();
-            await _operation;
-            await _loginCompletion;
-        }
+        try { await _providers.DisposeAsync(); }
         catch (Exception error) { Diagnostics.Write("shutdown", error); }
         finally { ExitThread(); }
     }
@@ -425,8 +373,8 @@ internal sealed class NotchApplicationContext : ApplicationContext
         {
             _disposed = true;
             _exit = true; _shutdown.Cancel();
-            _client?.Abort();
-            _tick.Dispose(); _login?.Dispose(); _popup.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
+            _providers.Abort();
+            _tick.Dispose(); _popup.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
             _shutdown.Dispose();
         }
         base.Dispose(disposing);

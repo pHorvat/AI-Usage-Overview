@@ -10,16 +10,20 @@
     <SelfContained>false</SelfContained>
     <DebugType>embedded</DebugType>
     <Optimize>true</Optimize>
-    <Version>1.2.6.3</Version>
+    <Version>2.0.0</Version>
+    <Product>AI Usage Overview</Product>
+    <Description>Windows tray indicator for AI tool usage</Description>
+    <UsageOverviewEdition Condition="'$(UsageOverviewEdition)' == ''">Lite</UsageOverviewEdition>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <AssemblyName>CodexUsageNotch</AssemblyName>
-    <RootNamespace>CodexUsageNotch</RootNamespace>
-    <ApplicationIcon>Assets\CodexUsageNotch.ico</ApplicationIcon>
+    <AssemblyName>AIUsageOverview</AssemblyName>
+    <RootNamespace>AIUsageOverview</RootNamespace>
+    <ApplicationIcon>Assets\AIUsageOverview.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
-    <InternalsVisibleTo Include="CodexUsageNotch.Tests" />
-    <EmbeddedResource Include="Assets\CodexIcon.png" />
+    <InternalsVisibleTo Include="AIUsageOverview.Tests" />
+    <EmbeddedResource Include="Integration\ClaudeStatusLine.ps1" LogicalName="ClaudeStatusLine.ps1" />
+    <AssemblyMetadata Include="UsageOverviewEdition" Value="$(UsageOverviewEdition)" />
   </ItemGroup>
 </Project>
