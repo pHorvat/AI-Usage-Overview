@@ -17,6 +17,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     public double StripPosition { get; set; } = 0.5;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public HashSet<string>? EnabledProviders { get; set; }
+    public HashSet<string> HiddenProviders { get; private set; } = new(StringComparer.Ordinal);
     public void Load()
     {
         try
@@ -34,10 +35,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             LastUpdateCheckUtc = _data["lastUpdateCheckUtc"] is JsonValue checkedAt && checkedAt.TryGetValue<string>(out var timestamp)
                 && DateTimeOffset.TryParse(timestamp, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
-            EnabledProviders = import ? [CodexUsageProvider.ProviderId] : _data["enabledProviders"] is JsonArray providers
-                ? providers.OfType<JsonValue>().Select(value => value.TryGetValue<string>(out var id) ? id : null)
-                    .OfType<string>().Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal)
-                : null;
+            EnabledProviders = import ? [CodexUsageProvider.ProviderId] : ReadProviders("enabledProviders");
+            HiddenProviders = ReadProviders("hiddenProviders") ?? new(StringComparer.Ordinal);
             if (import) Save();
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
@@ -45,6 +44,10 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
         { Diagnostics.Write("settings-read", e); }
     }
     private bool ReadBool(string key, bool fallback) => _data[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : fallback;
+    private HashSet<string>? ReadProviders(string key) => _data[key] is JsonArray providers
+        ? providers.OfType<JsonValue>().Select(value => value.TryGetValue<string>(out var id) ? id : null)
+            .OfType<string>().Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal)
+        : null;
     public bool Save()
     {
         try
@@ -55,7 +58,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             _data["stripPosition"] = StripPosition;
             _data["lastUpdateCheckUtc"] = LastUpdateCheckUtc?.ToString("O");
             if (EnabledProviders is not null)
-                _data["enabledProviders"] = new JsonArray(EnabledProviders.Order(StringComparer.Ordinal).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+                _data["enabledProviders"] = WriteProviders(EnabledProviders);
+            _data["hiddenProviders"] = WriteProviders(HiddenProviders);
             File.WriteAllText(_path + ".tmp", _data.ToJsonString());
             File.Move(_path + ".tmp", _path, true);
             return true;
@@ -63,6 +67,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { Diagnostics.Write("settings-write", e); return false; }
     }
+    private static JsonArray WriteProviders(HashSet<string> providers) =>
+        new(providers.Order(StringComparer.Ordinal).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
 }
 internal static class Diagnostics
 {

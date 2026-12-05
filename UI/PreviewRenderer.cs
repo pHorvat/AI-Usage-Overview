@@ -41,6 +41,8 @@ internal static class PreviewRenderer
         scenarios.Add("dual-waiting", [scenarios["normal"][0], waiting]);
         scenarios.Add("dual-signing-in", [scenarios["signing-in"][0], ClaudeSample(now)]);
         scenarios.Add("dual-preview", scenarios["dual"]);
+        scenarios.Add("single-preview", scenarios["normal"]);
+        scenarios.Add("waiting-preview", scenarios["dual-waiting"]);
         var report = new List<string>();
         foreach (var (name, theme) in new[] { ("light", AppTheme.Light), ("dark", AppTheme.Night), ("contrast", AppTheme.Contrast) })
         foreach (var scale in new[] { 1f, 1.5f, 2f })
@@ -48,7 +50,7 @@ internal static class PreviewRenderer
         foreach (var (scenario, views) in scenarios)
         {
             using var card = new UsageCard();
-            card.Present(views, theme, scale, textScale, now, compact: scenario == "dual-preview");
+            card.Present(views, theme, scale, textScale, now, compact: scenario.EndsWith("-preview", StringComparison.Ordinal));
             using var image = new Bitmap(card.Width, card.Height);
             card.DrawToBitmap(image, card.ClientRectangle);
             var file = $"{name}-{scale * 100:0}-text{textScale * 100:0}-{scenario}.png";

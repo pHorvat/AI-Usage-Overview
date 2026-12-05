@@ -31,9 +31,11 @@ internal static class UsageText
 }
 internal static class UsageTooltip
 {
-    public static string Format(IReadOnlyList<ProviderView> views, DateTimeOffset now)
+    public static string Format(IReadOnlyList<ProviderView> views, DateTimeOffset now, bool hasHiddenProviders = false)
     {
-        if (views.Count == 0) return "AI Usage Overview\nSet up a tool to see usage.";
+        if (views.Count == 0) return hasHiddenProviders
+            ? "AI Usage Overview\nOpen Settings to show a tool."
+            : "AI Usage Overview\nSet up a tool to see usage.";
         if (views.Count > 1) return string.Join("\n", views.Take(2).Select(view => Fit(view.Summary, 63)));
         var single = views[0];
         var lines = new List<string> { single.Stale ? $"{single.Name} usage (last known)" : $"{single.Name} usage" };

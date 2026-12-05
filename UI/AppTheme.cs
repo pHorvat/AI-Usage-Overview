@@ -1,14 +1,22 @@
 using Microsoft.Win32;
+using System.Runtime.InteropServices;
 
 namespace AIUsageOverview;
 
 internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Color Border, Color Track, bool Dark, bool HighContrast = false)
 {
+    private const uint GetClientAreaAnimation = 0x1042;
     public static AppTheme Light => new(Color.FromArgb(250, 251, 252), Color.FromArgb(24, 32, 40), Color.FromArgb(87, 101, 112), Color.FromArgb(215, 223, 228), Color.FromArgb(225, 232, 237), false);
-    public static AppTheme Night => new(Color.FromArgb(16, 22, 29), Color.FromArgb(240, 246, 249), Color.FromArgb(157, 175, 186), Color.FromArgb(48, 63, 75), Color.FromArgb(43, 57, 69), true);
+    public static AppTheme Night => new(Color.FromArgb(21, 25, 31), Color.FromArgb(233, 237, 242), Color.FromArgb(154, 165, 179), Color.FromArgb(48, 55, 65), Color.FromArgb(48, 56, 66), true);
     public static AppTheme Contrast => new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.WindowText, SystemColors.ControlDark, false, true);
+    public Color ProviderSurface => HighContrast ? Surface : Dark ? Color.FromArgb(26, 31, 38) : Color.White;
+    public bool AnimationsEnabled => !HighContrast && SystemParametersInfo(GetClientAreaAnimation, 0, out var enabled, 0) && enabled;
     public static AppTheme Current => ReadWindowsTheme("AppsUseLightTheme");
     public static AppTheme Taskbar => ReadWindowsTheme("SystemUsesLightTheme");
+
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, [MarshalAs(UnmanagedType.Bool)] out bool value, uint flags);
     private static AppTheme ReadWindowsTheme(string setting)
     {
         if (SystemInformation.HighContrast) return Contrast;

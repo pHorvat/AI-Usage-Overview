@@ -7,12 +7,17 @@ internal sealed class UsageCard : Control
     private sealed record TextRun(string Text, Font Font, Rectangle Bounds, Color Color, TextFormatFlags Flags);
     private readonly List<TextRun> _runs = new();
     private readonly List<Font> _fonts = new();
+    private readonly List<Rectangle> _panels = new();
+    private readonly List<Rectangle> _dividers = new();
     private readonly List<(Rectangle Bounds, int Remaining, Color Accent)> _bars = new();
     private readonly List<(Rectangle Bounds, Color Accent)> _dots = new();
     private AppTheme _theme = AppTheme.Current;
     private float _scale = 1;
     private float _textScale = 1;
     public IReadOnlyList<Rectangle> TextBounds => _runs.Select(x => x.Bounds).ToArray();
+    public Rectangle HeaderActions { get; private set; }
+    public Rectangle MoveAction { get; private set; }
+    public Rectangle[] ProviderActions { get; } = new Rectangle[2];
     public UsageCard()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -20,94 +25,164 @@ internal sealed class UsageCard : Control
         AccessibleName = "Usage overview";
         TabStop = false;
     }
-    public void Present(IReadOnlyList<ProviderView> views, AppTheme theme, float scale, float textScale, DateTimeOffset now, bool compact = false)
+    public static bool ShowConnect(ProviderView? view) => view is { ConnectLabel: not null, Status: not ProviderStatus.Ready };
+    public static bool ShowHide(ProviderView? view) => view is
+    {
+        Windows.Count: 0, ObservedAt: null,
+        Status: ProviderStatus.Missing or ProviderStatus.NeedsLogin or ProviderStatus.LoginFailed or ProviderStatus.Waiting
+    };
+
+    public void Present(IReadOnlyList<ProviderView> views, AppTheme theme, float scale, float textScale, DateTimeOffset now,
+        bool compact = false, Size headerActions = default, int actionHeight = 0,
+        bool offerCodexSetup = true, bool offerClaudeSetup = true)
     {
         _theme = theme; _scale = scale; _textScale = textScale;
         foreach (var font in _fonts) font.Dispose();
-        _fonts.Clear(); _runs.Clear(); _bars.Clear(); _dots.Clear();
+        _fonts.Clear(); _runs.Clear(); _panels.Clear(); _dividers.Clear(); _bars.Clear(); _dots.Clear();
+        HeaderActions = MoveAction = Rectangle.Empty;
+        Array.Clear(ProviderActions);
         BackColor = theme.Surface;
-        var pad = Px(20);
-        var width = Px(332 * Math.Max(1, textScale * .85f));
-        var inner = width - pad * 2;
-        var header = MakeFont(11, FontStyle.Bold);
+        var width = Px((compact ? 302 : 380) * Math.Max(1, textScale * .85f));
+        var outerPad = Px(compact ? 15 : 10);
+        var providerInset = compact ? 0 : Px(12);
+        var left = outerPad;
+        var inner = width - left * 2;
+        var title = MakeFont(15, FontStyle.Bold);
+        var header = MakeFont(13, FontStyle.Bold);
         var body = MakeFont(12);
-        var bold = MakeFont(12, FontStyle.Bold);
-        var small = MakeFont(10.5f);
-        var metric = MakeFont(views.Count > 1 ? 26 : 36, FontStyle.Bold);
-        var caption = MakeFont(10, FontStyle.Bold);
+        var small = MakeFont(11);
+        var metric = MakeFont(compact ? 42 : 46, FontStyle.Bold);
+        var secondary = MakeFont(18, FontStyle.Bold);
         using var graphics = CreateGraphics();
-        var y = Px(17);
+        var y = Px(12);
+        if (!compact || views.Count == 0)
+        {
+            var headerLeft = left + Px(3);
+            var titleWidth = width - headerLeft * 2;
+            var titleSize = Measure("AI Usage Overview", title);
+            var oneLine = headerActions.Width == 0 || titleSize.Width + headerActions.Width + Px(8) <= titleWidth;
+            var headerHeight = oneLine ? Math.Max(titleSize.Height, headerActions.Height) : titleSize.Height;
+            y += headerHeight;
+            Add("AI Usage Overview", title, headerLeft, y - headerHeight + (headerHeight - titleSize.Height) / 2,
+                Math.Max(1, titleWidth - (oneLine && headerActions.Width > 0 ? headerActions.Width + Px(8) : 0)), theme.Foreground);
+            if (headerActions.Width > 0)
+            {
+                var buttonY = oneLine ? y - (headerHeight + headerActions.Height) / 2 : y + Px(6);
+                HeaderActions = new Rectangle(width - headerLeft - headerActions.Width, buttonY, headerActions.Width, headerActions.Height);
+                y = Math.Max(y, HeaderActions.Bottom);
+            }
+            y += Px(10);
+            Divide(Px(1), width - Px(1) * 2);
+            y += Px(11);
+        }
         if (views.Count == 0)
         {
-            y += Add("AI USAGE OVERVIEW", header, pad, y, inner, theme.Muted) + Px(11);
-            y += Add("Set up a tool to see your remaining allowance.", body, pad, y, inner, theme.Foreground);
+            var message = offerCodexSetup || offerClaudeSetup ? "Set up a tool to see your remaining allowance."
+                : "Show a tool in Settings to see its usage.";
+            y += Add(message, body, left, y, inner, theme.Muted);
+            if (actionHeight > 0)
+            {
+                if (offerCodexSetup) ReserveActions(0);
+                if (offerClaudeSetup) ReserveActions(1);
+            }
         }
-        foreach (var view in views)
+        for (var index = 0; index < views.Count; index++)
         {
-            if (_dots.Count > 0) y += Px(22);
+            var view = views[index];
+            var panelTop = y;
             var primary = view.Primary;
             var accent = theme.UsageColor(view, primary);
-            _dots.Add((new Rectangle(pad, y + Px(4), Px(6), Px(6)), accent));
-            y += Add($"{view.Name.ToUpperInvariant()} USAGE", header, pad + Px(14), y, inner - Px(14), theme.Muted) + Px(7);
-            if (primary is not null)
+            left = outerPad + providerInset;
+            inner = width - left * 2;
+            y += providerInset;
+
+            if (compact && index > 0 && primary is not null)
             {
-                var value = primary.Remaining + "%";
-                var size = TextRenderer.MeasureText(graphics, value, metric, Size.Empty, TextFormatFlags.NoPadding);
-                Add(value, metric, pad, y, size.Width, theme.Foreground);
-                Add(view.Stale ? "LAST KNOWN" : "AVAILABLE", caption, pad + size.Width + Px(9),
-                    y + size.Height - HeightOf(caption) - Px(4), inner - size.Width - Px(9), theme.Muted);
-                y += size.Height + Px(7);
-                _bars.Add((new Rectangle(pad, y, inner, Px(6)), primary.Remaining, accent));
-                y += Px(compact ? 14 : 24);
-                Row(UsageText.Window(primary), UsageText.Reset(primary.ResetsAt, now));
-                y += Px(12);
+                Pair(view.Name, header, $"{primary.Remaining}% left", secondary, theme.Foreground);
+                Meter(primary, accent, Px(4));
             }
-            else if (!compact)
+            else
             {
-                var title = view.Status switch
+                var dotSize = Px(6);
+                _dots.Add((new Rectangle(left, y + (Measure(view.Name, header).Height - dotSize) / 2, dotSize, dotSize), accent));
+                y += Add(view.Name, header, left + Px(13), y, inner - Px(13), theme.Foreground);
+                if (primary is not null)
                 {
-                    ProviderStatus.Missing => $"Install {view.Name}",
-                    ProviderStatus.NeedsLogin or ProviderStatus.SigningIn or ProviderStatus.LoginFailed => view.ConnectLabel ?? "Connect account",
-                    ProviderStatus.Retrying => "Connection interrupted",
-                    ProviderStatus.Ready or ProviderStatus.Unavailable => "Usage unavailable",
-                    ProviderStatus.Waiting => "Waiting for usage",
-                    _ => "Getting your usage"
-                };
-                y += Add(title, MakeFont(20, FontStyle.Bold), pad, y + Px(4), inner, theme.Foreground) + Px(18);
-            }
-            if (!compact)
-            {
+                    y += Px(9);
+                    Pair($"Remaining\n{UsageText.Window(primary)}", body, $"{primary.Remaining}%", metric, theme.Muted);
+                    Meter(primary, accent, Px(8));
+                    y += Add(UsageText.Reset(primary.ResetsAt, now), small, left, y, inner, theme.Muted);
+                }
                 foreach (var detail in view.Details)
                 {
-                    Row(UsageText.Window(detail), $"{detail.Remaining}% left");
+                    y += Px(9);
+                    Divide(left, inner);
+                    y += Px(8);
+                    Pair(UsageText.Window(detail), body, $"{detail.Remaining}% left", secondary, theme.Muted);
+                    Meter(detail, theme.UsageColor(view, detail), Px(4));
                     if (detail.ResetsAt is not null)
-                    {
-                        y += Px(4);
-                        y += Add(UsageText.Reset(detail.ResetsAt, now), small, pad, y, inner, theme.Muted);
-                    }
-                    y += Px(12);
-                }
-                if (primary is not null && !view.Details.Any() && views.Count == 1)
-                {
-                    Row("Long window", "Not available");
-                    y += Px(12);
+                        y += Add(UsageText.Reset(detail.ResetsAt, now), small, left, y, inner, theme.Muted);
                 }
             }
+            y += Px(8);
             if (view.Recovery is { } recovery && !compact)
             {
                 if (primary is not null)
-                    y += Add($"Last known reading {UsageText.Age(view.ObservedAt, now)}.", small, pad, y, inner, theme.Muted) + Px(8);
-                y += Add(recovery.Cause, body, pad, y, inner, theme.Foreground) + Px(9);
-                y += Add(recovery.Action, small, pad, y, inner, theme.Muted) + Px(7);
-                y += Add(recovery.Details, small, pad, y, inner, theme.Muted);
+                    y += Add($"Last known reading {UsageText.Age(view.ObservedAt, now)}.", small, left, y, inner, theme.Muted) + Px(7);
+                y += Add(recovery.Cause, body, left, y, inner, theme.Foreground) + Px(7);
+                y += Add(recovery.Action, small, left, y, inner, theme.Muted) + Px(5);
+                y += Add(recovery.Details, small, left, y, inner, theme.Muted);
             }
-            else y += Add(view.StatusText, small, pad, y, inner, theme.Muted);
+            else y += Add(view.StatusText, small, left, y, inner, theme.Muted);
+
+            if (actionHeight > 0 && index < ProviderActions.Length && (ShowConnect(view) || ShowHide(view)))
+                ReserveActions(index);
+            if (!compact)
+            {
+                y += providerInset;
+                _panels.Add(new Rectangle(outerPad, panelTop, width - outerPad * 2, y - panelTop));
+            }
+            if (index + 1 < views.Count)
+            {
+                y += Px(9);
+                if (compact)
+                {
+                    Divide(left, inner);
+                    y += Px(9);
+                }
+            }
         }
-        Size = new Size(width, y + Px(18));
+        if (compact)
+        {
+            y += Px(10);
+            Divide(left, inner);
+            y += Px(8);
+            y += Add("Click for details", small, left, y, inner, theme.Muted);
+        }
+        else if (actionHeight > 0)
+        {
+            y += Px(8);
+            MoveAction = new Rectangle(outerPad, y, width - outerPad * 2, actionHeight);
+            y = MoveAction.Bottom;
+        }
+        Size = new Size(width, y + Px(12));
         AccessibleDescription = string.Join(". ", _runs.Select(x => x.Text));
         Invalidate();
 
-        int HeightOf(Font font) => TextRenderer.MeasureText(graphics, "Ag", font, Size.Empty, TextFormatFlags.NoPadding).Height;
+        Size Measure(string text, Font font) => TextRenderer.MeasureText(graphics, text, font, Size.Empty, TextFormatFlags.NoPadding);
+        void Divide(int x, int length) => _dividers.Add(new Rectangle(x, y, length, Px(1)));
+        void Meter(UsageWindow reading, Color color, int height)
+        {
+            y += Px(6);
+            _bars.Add((new Rectangle(left, y, inner, height), reading.Remaining, color));
+            y += height + Px(5);
+        }
+        void ReserveActions(int index)
+        {
+            y += Px(9);
+            ProviderActions[index] = new Rectangle(left, y, inner, actionHeight);
+            y += actionHeight;
+        }
         int Add(string text, Font font, int x, int top, int available, Color color)
         {
             var flags = TextFormatFlags.NoPadding | TextFormatFlags.WordBreak;
@@ -115,20 +190,21 @@ internal sealed class UsageCard : Control
             _runs.Add(new(text, font, new Rectangle(x, top, Math.Max(1, available), measured.Height), color, flags));
             return measured.Height;
         }
-        void Row(string label, string value)
+        void Pair(string label, Font labelFont, string value, Font valueFont, Color labelColor)
         {
-            var a = TextRenderer.MeasureText(graphics, label, body, Size.Empty, TextFormatFlags.NoPadding);
-            var b = TextRenderer.MeasureText(graphics, value, bold, Size.Empty, TextFormatFlags.NoPadding);
-            if (a.Width + b.Width + Px(14) <= inner)
+            var a = Measure(label, labelFont);
+            var b = Measure(value, valueFont);
+            if (a.Width + b.Width + Px(8) <= inner)
             {
-                Add(label, body, pad, y, a.Width, theme.Muted);
-                Add(value, bold, width - pad - b.Width, y, b.Width, theme.Foreground);
-                y += Math.Max(a.Height, b.Height);
+                var height = Math.Max(a.Height, b.Height);
+                Add(label, labelFont, left, y + height - a.Height, inner - b.Width - Px(8), labelColor);
+                Add(value, valueFont, left + inner - b.Width, y + height - b.Height, b.Width, theme.Foreground);
+                y += height;
             }
             else
             {
-                y += Add(label, body, pad, y, inner, theme.Muted) + Px(4);
-                y += Add(value, bold, pad, y, inner, theme.Foreground);
+                y += Add(label, labelFont, left, y, inner, labelColor) + Px(4);
+                y += Add(value, valueFont, left, y, inner, theme.Foreground);
             }
         }
     }
@@ -139,6 +215,16 @@ internal sealed class UsageCard : Control
     {
         e.Graphics.Clear(_theme.Surface);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var border = new Pen(_theme.Border);
+        using var divider = new SolidBrush(_theme.Border);
+        using var panel = new SolidBrush(_theme.ProviderSurface);
+        foreach (var bounds in _panels)
+        {
+            using var path = Shape.Round(new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), Px(10));
+            e.Graphics.FillPath(panel, path);
+            e.Graphics.DrawPath(border, path);
+        }
+        foreach (var bounds in _dividers) e.Graphics.FillRectangle(divider, bounds);
         foreach (var (bounds, accent) in _dots)
         {
             using var brush = new SolidBrush(accent);
@@ -158,8 +244,7 @@ internal sealed class UsageCard : Control
             }
         }
         foreach (var run in _runs) TextRenderer.DrawText(e.Graphics, run.Text, run.Font, run.Bounds, run.Color, run.Flags);
-        using var border = new Pen(_theme.Border);
-        using var outline = Shape.Round(new Rectangle(0, 0, Width - 1, Height - 1), Px(12));
+        using var outline = Shape.Round(new Rectangle(0, 0, Width - 1, Height - 1), Px(13));
         e.Graphics.DrawPath(border, outline);
     }
     protected override void Dispose(bool disposing)

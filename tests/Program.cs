@@ -124,12 +124,15 @@ internal static class Tests
                 {
                     File.WriteAllText(path, "{\"taskbarUsageRingEnabled\":true,\"futurePreference\":42}");
                     var preferences = new UserPreferences(path); preferences.Load();
-                    Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5);
+                    Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5 &&
+                        preferences.HiddenProviders.Count == 0);
                     preferences.StripVisible = false; preferences.StripPosition = 0.37;
+                    preferences.HiddenProviders.Add(ClaudeUsageProvider.ProviderId);
                     preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z"); Check(preferences.Save());
                     var next = new UserPreferences(path); next.Load();
                     Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 &&
-                        next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc);
+                        next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc &&
+                        next.HiddenProviders.SetEquals([ClaudeUsageProvider.ProviderId]));
                     Check(File.ReadAllText(path).Contains("futurePreference"));
                     File.WriteAllText(path, "{\"stripAlignment\":\"Right\"}");
                     var legacy = new UserPreferences(path); legacy.Load(); Check(legacy.StripPosition == 1);

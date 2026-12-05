@@ -4,13 +4,13 @@ internal sealed class NotchApplicationContext : ApplicationContext
 {
     private readonly Control _dispatch = new();
     private readonly StripForm _strip = new();
-    private readonly CardPopup _popup = new();
+    private readonly CardPopup _popup;
     private readonly TrayHost _tray = new();
     private readonly ContextMenuStrip _menu = new();
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
-    private readonly UserPreferences _preferences = new();
+    private readonly UserPreferences _preferences;
     private readonly UsageProviders _providers = new();
-    private readonly ClaudeSetup _claude = new();
+    private readonly ClaudeSetup _claude;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
     private readonly ToolStripMenuItem _ring = new("Tray usage ring");
@@ -21,10 +21,13 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _manage = new("Manage tools");
     private readonly ToolStripMenuItem _codexToggle = new("Enable Codex");
     private readonly ToolStripMenuItem _claudeToggle = new("Set up Claude Code");
+    private readonly ToolStripMenuItem _exitItem = new("Exit");
+    private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}");
     private readonly string? _smokeReport;
     private readonly Func<CodexUsageClient> _clientFactory;
     private readonly Func<Rectangle> _trayBounds;
     private PositionDialog? _positionDialog;
+    private SettingsDialog? _settingsDialog;
     private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Current;
     private DateTimeOffset _nextPaint;
@@ -34,13 +37,17 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private string? _iconKey;
     internal IUsageProvider? FindProvider(string id) => _providers.Find(id);
 
-    public NotchApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null)
+    public NotchApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null,
+        UserPreferences? preferences = null, ClaudeSetup? claude = null)
     {
         _smokeReport = smokeReport;
         _clientFactory = clientFactory ?? (() => new CodexUsageClient());
         _trayBounds = trayBounds ?? _tray.IconBounds;
+        _preferences = preferences ?? new UserPreferences();
+        _claude = claude ?? new ClaudeSetup();
         _dispatch.CreateControl();
-        if (smokeReport is null && clientFactory is null) _preferences.Load();
+        if (smokeReport is null && clientFactory is null && preferences is null) _preferences.Load();
+        _popup = new CardPopup(hiddenProviders: _preferences.HiddenProviders);
         if (smokeReport is null)
         {
             _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find()) ||
@@ -65,16 +72,18 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _visibility.Checked = _preferences.StripVisible;
             if (_preferences.StripVisible) { _strip.Reposition(); _strip.Show(); _strip.RestoreTopMost(); } else _strip.Hide();
             SavePreferences();
+            PresentSettings();
         };
         _ring.Click += (_, _) => { _preferences.RingEnabled = !_preferences.RingEnabled; _ring.Checked = _preferences.RingEnabled; SavePreferences(); Present(); };
         _startup.Click += (_, _) =>
         {
             if (StartupRegistration.TrySetEnabled(!_startup.Checked)) _startup.Checked = !_startup.Checked;
-            else MessageBox.Show("Windows could not update your startup preference.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else MessageBox.Show(_settingsDialog, "Windows could not update your startup preference.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            PresentSettings();
         };
-        var exit = new ToolStripMenuItem("Exit"); exit.Click += async (_, _) => await ExitAsync();
-        var version = new ToolStripLabel($"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}");
-        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startup, new ToolStripSeparator(), version, exit]);
+        _exitItem.Click += async (_, _) => await ExitAsync();
+        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startup,
+            new ToolStripSeparator(), _version, _exitItem]);
         _menu.Closed += (_, _) => _tray.ReturnFocus();
         _tray.Selected += () =>
         {
@@ -92,7 +101,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _tray.ExitRequested += () => _ = ExitAsync();
         _strip.HoverRequested += () =>
         {
-            if (_popup.Interactive || _menu.Visible || _positionDialog is not null) return;
+            if (_popup.Interactive || _menu.Visible || _positionDialog is not null || _settingsDialog is { ContainsFocus: true }) return;
             PresentPopup(); _popup.Open(() => _strip.Bounds, true, false);
         };
         _strip.Selected += () =>
@@ -104,13 +113,20 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _strip.DragStarted += () => _popup.Dismiss();
         _strip.PositionChanged += SetStripPosition;
         _popup.RefreshRequested += StartRefresh;
+        _popup.SettingsRequested += OpenSettingsDialog;
         _popup.ConnectRequested += index =>
         {
             _popup.Dismiss();
-            var provider = OrderedProviders().ElementAtOrDefault(index);
+            var provider = VisibleProviders().ElementAtOrDefault(index);
             if (provider is not null) provider.Connect();
             else if (index == 0) { ToggleCodex(); _providers.Find(CodexUsageProvider.ProviderId)?.Connect(); }
             else ConfigureClaude();
+        };
+        _popup.HideRequested += index =>
+        {
+            var id = VisibleProviders().ElementAtOrDefault(index)?.Id
+                ?? (index == 0 ? CodexUsageProvider.ProviderId : ClaudeUsageProvider.ProviderId);
+            SetProviderVisibility(id, false);
         };
         _popup.MoveRequested += () => { _popup.Dismiss(); _dispatch.BeginInvoke(new Action(OpenPositionDialog)); };
         _popup.ReturnFocusRequested += () => _tray.ReturnFocus();
@@ -204,6 +220,33 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _preferences.StripPosition = _strip.Position;
         SavePreferences();
     }
+    private void OpenSettingsDialog()
+    {
+        if (_exit || _positionDialog is not null) return;
+        var work = Screen.FromRectangle(_popup.Bounds).WorkingArea;
+        _popup.Dismiss();
+        _menu.Close();
+        if (_settingsDialog is not null)
+        {
+            _settingsDialog.Activate();
+            return;
+        }
+        var dialog = new SettingsDialog([_visibility, _ring, _startup], [_refresh, _move, _connect],
+            _codexToggle, _claudeToggle, _exitItem, _version.Text);
+        _settingsDialog = dialog;
+        dialog.FormClosed += (_, _) => _settingsDialog = null;
+        dialog.ProviderVisibilityChanged += SetProviderVisibility;
+        dialog.UpdateTheme(_theme);
+        PresentSettings();
+        var width = Math.Min(dialog.Width, work.Width);
+        var height = Math.Min(dialog.Height, work.Height);
+        dialog.Bounds = new Rectangle(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2, width, height);
+        dialog.Show();
+        dialog.Activate();
+    }
+
+    private void PresentSettings() => _settingsDialog?.Present(_preferences.HiddenProviders);
+
     private void OpenPositionDialog()
     {
         if (_exit || _positionDialog is not null) return;
@@ -218,7 +261,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         dialog.PositionPreviewed += position => _strip.Position = position;
         try
         {
-            if (dialog.ShowDialog() == DialogResult.OK) SetStripPosition(dialog.Position);
+            if (dialog.ShowDialog(_settingsDialog) == DialogResult.OK) SetStripPosition(dialog.Position);
             else _strip.Position = originalPosition;
         }
         finally
@@ -236,6 +279,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private void EnableCodex() => _providers.Add(new CodexUsageProvider(Post, _clientFactory));
     private void EnableClaude() => _providers.Add(new ClaudeUsageProvider(_claude, ConfigureClaude));
     private IEnumerable<IUsageProvider> OrderedProviders() => _providers.Active.OrderBy(provider => provider.Id == CodexUsageProvider.ProviderId ? 0 : 1);
+    private IEnumerable<IUsageProvider> VisibleProviders() => OrderedProviders().Where(provider => !_preferences.HiddenProviders.Contains(provider.Id));
     private void StartRefresh() { if (!_exit && _smokeReport is null) _providers.Refresh(); }
 
     private void ToggleCodex()
@@ -268,6 +312,15 @@ internal sealed class NotchApplicationContext : ApplicationContext
         Present();
     }
 
+    private void SetProviderVisibility(string id, bool visible)
+    {
+        if (_exit) return;
+        var changed = visible ? _preferences.HiddenProviders.Remove(id) : _preferences.HiddenProviders.Add(id);
+        if (!changed) return;
+        SavePreferences();
+        Present();
+    }
+
     private void ConfigureClaude()
     {
         if (_exit || _preferences.EnabledProviders is not { } enabled) return;
@@ -278,7 +331,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             var instructions = custom
                 ? "Claude Code already has a custom status line. This will install a local export script and let you copy its command for your existing script. Keep your existing terminal output."
                 : $"Install a local usage script and configure Claude Code to run it?\n\nSettings file\n{_claude.SettingsPath}\n\nCommand\n{_claude.Command}";
-            if (MessageBox.Show(introduction + instructions, "Set up Claude Code", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            if (MessageBox.Show(_settingsDialog, introduction + instructions, "Set up Claude Code", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             if (custom) _claude.InstallScript();
             else _claude.Install();
             if (enabled.Add(ClaudeUsageProvider.ProviderId))
@@ -302,7 +355,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         }
     }
 
-    private static void ShowClaudeMessage(string message) => MessageBox.Show(message, "Claude Code", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    private void ShowClaudeMessage(string message) => MessageBox.Show(_settingsDialog, message, "Claude Code", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
     private void Tick()
     {
@@ -326,17 +379,21 @@ internal sealed class NotchApplicationContext : ApplicationContext
     {
         if (_exit) return;
         var now = DateTimeOffset.UtcNow;
-        if (_smokeReport is null) _views = OrderedProviders().Select(provider => provider.View(now)).ToArray();
-        _strip.Present(_views, _theme);
+        var active = OrderedProviders().Select(provider => (provider.Id, View: provider.View(now))).ToArray();
+        if (_smokeReport is null)
+            _views = active.Where(provider => !_preferences.HiddenProviders.Contains(provider.Id)).Select(provider => provider.View).ToArray();
+        var text = UsageTooltip.Format(_views, now, _preferences.HiddenProviders.Count > 0);
+        _strip.Present(_views, _theme, text);
         if (_popup.Visible) PresentPopup();
-        _refresh.Enabled = _views.Any(view => view.CanRefresh);
-        _connect.Visible = _providers.Find(CodexUsageProvider.ProviderId) is not null;
-        _connect.Enabled = _views.FirstOrDefault()?.CanConnect == true;
-        _codexToggle.Checked = _providers.Find(CodexUsageProvider.ProviderId) is not null;
+        _refresh.Enabled = active.Any(provider => provider.View.CanRefresh);
+        var codex = active.FirstOrDefault(provider => provider.Id == CodexUsageProvider.ProviderId).View;
+        _connect.Available = codex is not null;
+        _connect.Enabled = codex?.CanConnect == true;
+        _codexToggle.Checked = codex is not null;
         _codexToggle.Text = _codexToggle.Checked ? "Disable Codex" : "Enable Codex";
         _claudeToggle.Checked = _providers.Find(ClaudeUsageProvider.ProviderId) is not null;
         _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
-        var text = UsageTooltip.Format(_views, now);
+        PresentSettings();
         var iconTheme = AppTheme.Taskbar;
         var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}/{view.Accent}"));
         var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{iconTheme}";
@@ -348,6 +405,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _theme = AppTheme.Current; _theme.Apply(_menu);
         _providers.UpdateTheme(_theme);
         _positionDialog?.UpdateTheme(_theme);
+        _settingsDialog?.UpdateTheme(_theme);
         _strip.Reposition(); _strip.RestoreTopMost(); Present();
     }
     private void OnResumed()
@@ -363,6 +421,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _exit = true; _tick.Stop(); _shutdown.Cancel();
         _popup.Dismiss(); _strip.Hide(); _menu.Close();
         _positionDialog?.Close();
+        _settingsDialog?.Close();
         try { await _providers.DisposeAsync(); }
         catch (Exception error) { Diagnostics.Write("shutdown", error); }
         finally { ExitThread(); }
@@ -374,6 +433,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _disposed = true;
             _exit = true; _shutdown.Cancel();
             _providers.Abort();
+            _settingsDialog?.Dispose();
             _tick.Dispose(); _popup.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
             _shutdown.Dispose();
         }
