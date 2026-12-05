@@ -338,7 +338,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
         var text = UsageTooltip.Format(_views, now);
         var iconTheme = AppTheme.Taskbar;
-        var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}"));
+        var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}/{view.Accent}"));
         var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{iconTheme}";
         if (_iconKey != key)
         { _tray.Update(TrayIconRenderer.Create(_views, iconTheme, _preferences.RingEnabled), text); _iconKey = key; }

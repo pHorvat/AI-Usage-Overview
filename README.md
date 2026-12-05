@@ -47,7 +47,7 @@ The default setup edits the user-level Claude Code settings file. If a project o
 | Press Escape or click elsewhere | Close the card |
 | Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, change startup, or exit |
 
-The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Claude Code uses the 5-hour allowance. The interactive card lists the other windows and provided reset times. Green means more than 25% remaining, amber means 11–25%, and red means 10% or less. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
+The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and displays current readings in orange. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
 **Refresh now** requests a fresh Codex reading and reloads the latest local Claude report. The Claude reading is labeled **Last reported**. Repeating the same status-line data keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
 
@@ -96,7 +96,7 @@ Core tests use local fixtures, including a real Windows PowerShell invocation wi
 .\build\clean.bat -WhatIf
 ```
 
-The release build writes the canonical executables to the project root. Use staging and promotion to build while the app is running. The CI pipeline runs checks on pull requests and publishes tagged stable releases from the exact version commit. It packages and verifies both canonical executables plus the two legacy aliases before publishing. The version workflow increments the fourth version component after a push to main. The CI workflow can be rerun with an existing `release_tag` after a release build failure.
+The release build writes the canonical executables to the project root. Use staging and promotion to build while the app is running. The CI pipeline runs checks on pull requests and publishes tagged stable releases from the exact version commit. It packages and verifies both canonical executables plus the two legacy aliases before publishing. After a push to main, the version workflow increments the patch number and publishes a three-part tag such as `v2.0.1` so the 1.2.6 updater can discover it. The CI workflow can be rerun with an existing `release_tag` after a release build failure.
 
 | Path | Responsibility |
 | --- | --- |

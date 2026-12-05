@@ -33,7 +33,7 @@ internal static class TrayIconRenderer
             var bounds = new Rectangle(2, 2, 28, 28);
             graphics.DrawArc(track, bounds, start, sweep);
             if (primary is not { Remaining: > 0 }) return;
-            var color = view!.Stale ? theme.Muted : theme.Accent(primary.Remaining);
+            var color = theme.UsageColor(view, primary);
             using var fill = new Pen(color, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             graphics.DrawArc(fill, bounds, start, sweep * primary.Remaining / 100);
         }

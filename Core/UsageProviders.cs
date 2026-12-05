@@ -1,6 +1,7 @@
 namespace AIUsageOverview;
 
 internal enum ProviderStatus { Connecting, Ready, Retrying, Missing, NeedsLogin, SigningIn, LoginFailed, Waiting, Unavailable }
+internal enum UsageAccent { Allowance, Orange }
 
 internal sealed record ProviderRecovery(string Cause, string Action, string Details);
 
@@ -10,7 +11,7 @@ internal sealed record ProviderView(
     string Name, ProviderStatus Status, string StatusText, IReadOnlyList<AllowanceWindow> Windows,
     string HeadlineId, bool Stale = false, ProviderRecovery? Recovery = null,
     string? ConnectLabel = null, bool CanConnect = false, bool CanRefresh = true,
-    DateTimeOffset? ObservedAt = null)
+    DateTimeOffset? ObservedAt = null, UsageAccent Accent = UsageAccent.Allowance)
 {
     public UsageWindow? Primary => Windows.FirstOrDefault(window => window.Id == HeadlineId)?.Reading;
     public IEnumerable<UsageWindow> Details => Windows.Where(window => window.Id != HeadlineId).Select(window => window.Reading);

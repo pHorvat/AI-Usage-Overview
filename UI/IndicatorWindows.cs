@@ -105,7 +105,7 @@ internal sealed class StripForm : Form
         void Draw(ProviderView? view, int left, int width)
         {
             var primary = view?.Primary;
-            using var brush = new SolidBrush(primary is null || view!.Stale ? _theme.Muted : _theme.Accent(primary.Remaining));
+            using var brush = new SolidBrush(_theme.UsageColor(view, primary));
             e.Graphics.FillRectangle(brush, left, 0, primary is null ? width : width * primary.Remaining / 100, Height);
         }
     }

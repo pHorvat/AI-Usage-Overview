@@ -6,7 +6,10 @@ $ErrorActionPreference = 'Stop'
 $repository = 'pHorvat/AI-Usage-Overview'
 $staging = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'staging'))
 $manifest = Get-Content -LiteralPath (Join-Path $staging 'release.json') -Raw | ConvertFrom-Json
-if ($Tag -cne "v$($manifest.Version)" -or $Tag -notmatch '^v\d+\.\d+\.\d+(\.\d+)?$') {
+if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+    throw 'Stable release tags must use three version components so the 1.2.6 updater can discover them.'
+}
+if ($Tag -cne "v$($manifest.Version)") {
     throw 'The release tag must match the staged project version.'
 }
 if (!$PrepareOnly) {

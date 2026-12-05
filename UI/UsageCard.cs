@@ -46,7 +46,7 @@ internal sealed class UsageCard : Control
         {
             if (_dots.Count > 0) y += Px(22);
             var primary = view.Primary;
-            var accent = primary is null || view.Stale ? theme.Muted : theme.Accent(primary.Remaining);
+            var accent = theme.UsageColor(view, primary);
             _dots.Add((new Rectangle(pad, y + Px(4), Px(6), Px(6)), accent));
             y += Add($"{view.Name.ToUpperInvariant()} USAGE", header, pad + Px(14), y, inner - Px(14), theme.Muted) + Px(7);
             if (primary is not null)

@@ -217,22 +217,26 @@ internal static class UiTests
                     "empty card offers setup for both tools");
                 var theme = AppTheme.Light;
                 var full = new UsageWindow(0, now.AddHours(1), 300);
-                var fullCodex = codex with { Windows = [new(codex.HeadlineId, full)], Stale = true };
+                var fullCodex = codex with { Windows = [new(codex.HeadlineId, full)] };
                 var fullClaude = claude with { Windows = [new(claude.HeadlineId, full)] };
+                var orange = Color.FromArgb(180, 83, 31);
+                Check(theme.UsageColor(fullClaude with { Stale = true }, full) == theme.Muted &&
+                    AppTheme.Contrast.UsageColor(fullClaude, full) == SystemColors.Highlight,
+                    "Claude Code retains stale and high-contrast colors");
                 using var ring = TrayIconRenderer.Create([fullCodex, fullClaude], theme, ring: true);
                 using var pixels = ring.ToBitmap();
-                Check(pixels.GetPixel(2, 16).ToArgb() == theme.Muted.ToArgb() &&
-                    pixels.GetPixel(29, 16).ToArgb() == theme.Accent(100).ToArgb(),
-                    "dual tray ring puts Codex on the left and Claude Code on the right");
+                Check(pixels.GetPixel(2, 16).ToArgb() == theme.Accent(100).ToArgb() &&
+                    pixels.GetPixel(29, 16).ToArgb() == orange.ToArgb(),
+                    "dual tray ring uses the Codex allowance color and Claude Code orange");
                 using var split = new StripForm();
                 split.Present([fullCodex, fullClaude], theme);
                 split.Show();
                 Pump(60);
                 using var stripPixels = new Bitmap(split.Width, split.Height);
                 split.DrawToBitmap(stripPixels, split.ClientRectangle);
-                Check(stripPixels.GetPixel(stripPixels.Width / 4, stripPixels.Height / 2).ToArgb() == theme.Muted.ToArgb() &&
-                    stripPixels.GetPixel(stripPixels.Width * 3 / 4, stripPixels.Height / 2).ToArgb() == theme.Accent(100).ToArgb(),
-                    "dual top strip displays each tool in its own half");
+                Check(stripPixels.GetPixel(stripPixels.Width / 4, stripPixels.Height / 2).ToArgb() == theme.Accent(100).ToArgb() &&
+                    stripPixels.GetPixel(stripPixels.Width * 3 / 4, stripPixels.Height / 2).ToArgb() == orange.ToArgb(),
+                    "dual top strip uses the Codex allowance color and Claude Code orange");
             }
             TestApplication(Check);
 

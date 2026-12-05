@@ -211,7 +211,8 @@ internal static class Tests
                     }
                     await using var provider = new ClaudeUsageProvider(setup, () => { });
                     provider.Refresh();
-                    Check(provider.View(now).Primary?.Remaining == 57 && provider.View(now.AddHours(1)).Stale);
+                    var view = provider.View(now);
+                    Check(view.Primary?.Remaining == 57 && view.Accent == UsageAccent.Orange && provider.View(now.AddHours(1)).Stale);
                     var custom = """{"statusLine":{"type":"command","command":"keep existing"},"other":true}""";
                     File.WriteAllText(setup.SettingsPath, custom);
                     Check(setup.HasCustomStatusLine());
@@ -272,7 +273,7 @@ internal static class Tests
             });
             Run("v2 manifests support direct legacy downloads and canonical downloads by edition", () =>
             {
-                const string tag = "v2.0.1.1";
+                const string tag = "v2.0.1";
                 const string url = "https://github.com/pHorvat/AI-Usage-Overview/releases/download/" + tag + "/";
                 var payload = JsonSerializer.Serialize(new
                 {
@@ -282,11 +283,14 @@ internal static class Tests
                 });
                 using var document = JsonDocument.Parse(payload);
                 foreach (var legacy in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe" })
+                {
+                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 0))?.Download.AbsoluteUri == url + legacy);
                     Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 2))?.Download.AbsoluteUri == url + legacy);
+                }
                 foreach (var edition in Enum.GetValues<ReleaseEdition>())
                 {
                     var canonical = ReleaseUpdater.AssetName(edition);
-                    Check(ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0))?.Download.AbsoluteUri == url + canonical);
+                    Check(ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0, 1))?.Download.AbsoluteUri == url + canonical);
                 }
             });
             Run("update replaces the installed path and rolls back a failed restart", () =>

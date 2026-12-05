@@ -56,7 +56,7 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
         var age = $"Last reported {UsageText.Age(report.ReportedAt, now)}";
         var status = windows.Length == 0 ? ProviderStatus.Waiting : ProviderStatus.Ready;
         return new(Name, status, windows.Length == 0 ? $"{age} · waiting for updated usage." : age,
-            windows, "five_hour", now - report.ReportedAt >= TimeSpan.FromMinutes(20), ObservedAt: report.ReportedAt);
+            windows, "five_hour", now - report.ReportedAt >= TimeSpan.FromMinutes(20), ObservedAt: report.ReportedAt, Accent: UsageAccent.Orange);
     }
 
     public void Refresh()

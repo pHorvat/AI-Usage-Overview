@@ -35,6 +35,14 @@ internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Co
         ? Dark ? Color.FromArgb(255, 126, 120) : Color.FromArgb(182, 44, 44)
         : remaining <= 25 ? Dark ? Color.FromArgb(241, 188, 88) : Color.FromArgb(144, 92, 10)
         : Dark ? Color.FromArgb(87, 219, 193) : Color.FromArgb(0, 122, 102);
+
+    public Color UsageColor(ProviderView? view, UsageWindow? window)
+    {
+        if (view is null || view.Stale || window is null) return Muted;
+        if (view.Accent == UsageAccent.Orange && !HighContrast)
+            return Dark ? Color.FromArgb(246, 154, 104) : Color.FromArgb(180, 83, 31);
+        return Accent(window.Remaining);
+    }
     public void Apply(Control control)
     {
         control.BackColor = Surface;

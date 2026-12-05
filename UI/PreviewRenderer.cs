@@ -8,7 +8,7 @@ internal static class PreviewRenderer
         new(10, DateTimeOffset.UtcNow.AddDays(4), 10080), "plus"), ConnectionStatus.Ready, DateTimeOffset.UtcNow);
     public static ProviderView ClaudeSample(DateTimeOffset now) => new("Claude Code", ProviderStatus.Ready, "Last reported just now",
         [new("five_hour", new(27, now.AddHours(2), 300)), new("seven_day", new(52, now.AddDays(3), 10080))],
-        "five_hour", ObservedAt: now);
+        "five_hour", ObservedAt: now, Accent: UsageAccent.Orange);
     public static void Render(string directory)
     {
         Directory.CreateDirectory(directory);

@@ -9,6 +9,21 @@ function Invoke-Dotnet([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
 }
 
+function Test-ReleaseVersion {
+    $fixture = Join-Path ([IO.Path]::GetTempPath()) ('usage-version-' + [Guid]::NewGuid().ToString('N') + '.csproj')
+    try {
+        foreach ($prior in @('2.0.0', '2.0.0.1')) {
+            [IO.File]::WriteAllText($fixture, "<Project><PropertyGroup><Version>$prior</Version></PropertyGroup></Project>")
+            $next = & (Join-Path $PSScriptRoot 'increment-version.ps1') -ProjectFile $fixture
+            $actual = ([xml][IO.File]::ReadAllText($fixture)).Project.PropertyGroup.Version
+            if ($next -cne '2.0.1' -or $actual -cne $next -or [version]$next -le [version]$prior) {
+                throw "A patch bump from $prior must produce a newer three-component release version."
+            }
+        }
+    }
+    finally { Remove-Item -LiteralPath $fixture -ErrorAction SilentlyContinue }
+}
+
 function Test-Executable([string]$Executable, [string]$Report, [string]$Edition) {
     $process = Start-Process -FilePath $Executable -ArgumentList @('--smoke-test', ('"' + $Report + '"')) -WindowStyle Hidden -PassThru
     if (-not $process.WaitForExit(15000)) {
@@ -25,6 +40,7 @@ function Test-Executable([string]$Executable, [string]$Report, [string]$Edition)
     }
 }
 
+Test-ReleaseVersion
 Invoke-Dotnet @('run', '--project', $testProject, '-c', 'Release')
 if (-not $CoreOnly) {
     Invoke-Dotnet @('run', '--project', $testProject, '-c', 'Release', '--no-build', '--', '--ui')
