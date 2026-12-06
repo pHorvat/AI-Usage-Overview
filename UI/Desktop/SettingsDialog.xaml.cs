@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Forms.Integration;
 using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -11,6 +12,8 @@ internal sealed partial class SettingsDialog : Window
     private readonly DesktopTheme _theme;
     private double _textScale = 1;
     public event Action<string, bool>? ProviderVisibilityChanged;
+    public event Action? UpdateCheckRequested;
+    public event Action? DiagnosticsRequested;
 
     public SettingsDialog(ToolStripMenuItem visibility, ToolStripMenuItem ring, ToolStripMenuItem startup,
         ToolStripMenuItem refresh, ToolStripMenuItem move, ToolStripMenuItem connect, ToolStripMenuItem codex,
@@ -29,6 +32,8 @@ internal sealed partial class SettingsDialog : Window
         Bind(claude, ClaudeToggle);
         Bind(exit, ExitApp);
         VersionText.Text = version;
+        CheckUpdates.Click += (_, _) => UpdateCheckRequested?.Invoke();
+        OpenDiagnostics.Click += (_, _) => DiagnosticsRequested?.Invoke();
         HeaderClose.Click += (_, _) => Close();
         PreviewKeyDown += (_, e) =>
         {
@@ -64,6 +69,16 @@ internal sealed partial class SettingsDialog : Window
         }
         ShowCodex.IsChecked = !hiddenProviders.Contains(CodexUsageProvider.ProviderId);
         ShowClaude.IsChecked = !hiddenProviders.Contains(ClaudeUsageProvider.ProviderId);
+    }
+
+    public void PresentUpdateCheck(bool busy, string? status)
+    {
+        CheckUpdates.IsEnabled = !busy;
+        if (UpdateStatus.Text == (status ?? "")) return;
+        UpdateStatus.Text = status ?? "";
+        UpdateStatus.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
+        if (UpdateStatus.IsVisible)
+            UIElementAutomationPeer.CreatePeerForElement(UpdateStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     public void UpdateTheme(AppTheme theme, double? textScale = null)

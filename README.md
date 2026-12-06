@@ -69,6 +69,7 @@ The app stores preferences, Claude data, sanitized diagnostics, and temporary up
 
 ## Troubleshooting
 
+- **Connection diagnostics.** In the usage card, open **Settings → Diagnostics** to test Codex or inspect the local Claude Code report. Review the report, then use **Copy diagnostics** and **Report an issue** to share it on GitHub.
 - **Codex missing.** Install a Windows Codex CLI or expose its underlying `codex.exe` on PATH. The app also checks common installation folders and the OpenAI VS Code extension.
 - **Codex connection interrupted.** Check the card for retry details. **Refresh now** retries immediately.
 - **Claude is still waiting.** Check that Claude Code is signed in to a supported subscription and that the export command is part of the effective status line. Use Claude Code normally to get an API response. Workspace trust and managed settings can affect whether the command runs. See the [Claude Code status-line troubleshooting guide](https://code.claude.com/docs/en/statusline#troubleshoot).

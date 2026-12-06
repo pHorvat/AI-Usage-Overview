@@ -194,8 +194,10 @@ internal static class Tests
                 try
                 {
                     var setup = new ClaudeSetup(Path.Combine(root.FullName, "config"), Path.Combine(root.FullName, "data"));
+                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("No local export helper"));
                     setup.Install();
                     var owned = File.ReadAllText(setup.SettingsPath);
+                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("No local report was found"));
                     using (var settings = JsonDocument.Parse(owned))
                         Check(settings.RootElement.GetProperty("statusLine").GetProperty("command").GetString() == setup.Command);
                     await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}},"cwd":"not-exported"}""");
@@ -207,6 +209,8 @@ internal static class Tests
                     var raw = File.ReadAllText(setup.ReportPath);
                     Check(raw != first && !raw.Contains("not-exported"));
                     var now = DateTimeOffset.UtcNow;
+                    Check(setup.CheckExport(now).Contains("The local usage report is readable"));
+                    Check(setup.CheckExport(now.AddDays(8)).Contains("allowance has expired"));
                     using (var stream = File.OpenRead(setup.ReportPath))
                     {
                         var report = ClaudeReport.Read(stream, now);
@@ -220,6 +224,10 @@ internal static class Tests
                     File.WriteAllText(setup.SettingsPath, custom);
                     Check(setup.HasCustomStatusLine());
                     Throws<InvalidOperationException>(setup.Install);
+                    File.Delete(setup.ReportPath);
+                    Check(setup.CheckExport(now).Contains("A custom user-level status line was found"));
+                    File.WriteAllText(setup.ReportPath, "{invalid");
+                    Check(setup.CheckExport(now).Contains("invalid or unsupported data"));
                     setup.Disconnect();
                     Check(File.ReadAllText(setup.SettingsPath) == custom && !File.Exists(setup.ReportPath));
                     File.WriteAllText(setup.SettingsPath, owned);
@@ -246,6 +254,24 @@ internal static class Tests
                 }
                 finally { root.Delete(recursive: true); }
             });
+            Run("connection diagnostics include only bounded sanitized log entries", () =>
+            {
+                var path = Path.GetTempFileName();
+                try
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    File.WriteAllLines(path, new[] { $"{now:O} settings-write IOException -1", $"{now:O} login-start secret-value -2",
+                        $"{now:O} usage-refresh TimeoutException -3 raw provider output" }
+                        .Concat(Enumerable.Range(0, 12).Select(index => $"{now:O} usage-refresh TimeoutException {index}")));
+                    var events = ConnectionDiagnostics.ReadRecentEvents(path);
+                    Check(events.Length == 12 && events.All(entry => entry.Contains("usage-refresh  TimeoutException")));
+                    File.WriteAllLines(path, [$"{now:O} settings-write IOException -1", $"{now:O} login-start secret-value -2",
+                        $"{now:O} usage-refresh TimeoutException -3 raw provider output"]);
+                    events = ConnectionDiagnostics.ReadRecentEvents(path);
+                    Check(events.Length == 1 && events[0].Contains("login-start  Error  -2") && !events[0].Contains("secret-value"));
+                }
+                finally { File.Delete(path); }
+            });
             Run("dual tooltip identifies each provider within the native limit", () =>
             {
                 var now = DateTimeOffset.UtcNow;
@@ -266,9 +292,12 @@ internal static class Tests
                 var update = ReleaseUpdater.Parse(doc.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 5, 0));
                 Check(update?.Version == new Version(1, 2, 6) && update.Download.AbsoluteUri.EndsWith("CodexUsageNotch-lite.exe"));
                 Check(ReleaseUpdater.Parse(doc.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 6, 0)) is null);
-                Check(ReleaseUpdater.Parse(doc.RootElement, "unexpected.exe", new Version(1, 2, 5, 0)) is null);
+                Throws<InvalidDataException>(() => ReleaseUpdater.Parse(doc.RootElement, "unexpected.exe", new Version(1, 2, 5, 0)));
                 using var wrongUrl = JsonDocument.Parse(json.Replace("https://github.com/", "https://example.com/"));
-                Check(ReleaseUpdater.Parse(wrongUrl.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 5, 0)) is null);
+                Throws<InvalidDataException>(() => ReleaseUpdater.Parse(wrongUrl.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 5, 0)));
+                using var missingDigest = JsonDocument.Parse(json.Replace(digest, ""));
+                Throws<InvalidDataException>(() => ReleaseUpdater.Parse(missingDigest.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 5, 0)));
+                Check(ReleaseUpdater.Parse(missingDigest.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 6, 0)) is null);
                 using var revision = JsonDocument.Parse(json.Replace("v1.2.6", "v1.2.6.1"));
                 Check(ReleaseUpdater.Parse(revision.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 6, 0))?.Version == new Version(1, 2, 6, 1));
                 Check(AppVersion.Display(new Version(1, 2, 6, 0)) == "1.2.6" &&

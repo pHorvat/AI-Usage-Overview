@@ -58,9 +58,11 @@ internal static class PreviewRenderer
         var claude = new ToolStripMenuItem("Set up Claude Code");
         var exit = new ToolStripMenuItem("Exit");
         menu.Items.AddRange([visibility, ring, startup, refresh, move, connect, codex, claude, exit]);
-        var settings = new SettingsDialog(visibility, ring, startup, refresh, move, connect, codex, claude, exit,
-            $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}");
+        var version = $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}";
+        var settings = new SettingsDialog(visibility, ring, startup, refresh, move, connect, codex, claude, exit, version);
         settings.Present(new HashSet<string>());
+        var diagnostics = new DiagnosticsDialog(version, ["2026-01-01 10:00:00 UTC  usage-refresh  TimeoutException  -2146233083"]);
+        diagnostics.Present(scenarios["normal"][0], waiting);
         foreach (var (name, theme) in new[] { ("light", AppTheme.Light), ("dark", AppTheme.Night), ("contrast", AppTheme.Contrast) })
         foreach (var scale in new[] { 1f, 1.5f, 2f })
         foreach (var textScale in new[] { 1f, 2f, 2.25f })
@@ -75,14 +77,18 @@ internal static class PreviewRenderer
             }
             settings.UpdateTheme(theme, textScale);
             Capture((FrameworkElement)settings.Content, 440 * Math.Max(1, textScale * .8), scale, $"{prefix}-settings.png");
+            diagnostics.UpdateTheme(theme, textScale);
+            Capture((FrameworkElement)diagnostics.Content, 520 * Math.Max(1, textScale * .8), scale, $"{prefix}-diagnostics.png",
+                height: 460 * Math.Max(1, textScale * .8));
         }
         settings.Close();
+        diagnostics.Close();
         File.WriteAllLines(Path.Combine(directory, "layout-checks.txt"), report);
 
-        void Capture(FrameworkElement element, double width, double scale, string file)
+        void Capture(FrameworkElement element, double width, double scale, string file, double? height = null)
         {
-            element.Measure(new Size(width, double.PositiveInfinity));
-            var size = new Size(width, element.DesiredSize.Height);
+            element.Measure(new Size(width, height ?? double.PositiveInfinity));
+            var size = new Size(width, height ?? element.DesiredSize.Height);
             element.Arrange(new Rect(size));
             element.UpdateLayout();
             var textBounds = TextBounds(element, element).Where(run => !run.Bounds.IsEmpty && run.Bounds.Width > 0 && run.Bounds.Height > 0).ToArray();

@@ -224,6 +224,14 @@ internal static class UiTests
                 Check(AutomationProperties.GetName(WpfChildren(usage.Card).OfType<WpfButton>()
                         .Single(button => button.IsVisible && Equals(button.Content, "Hide"))) == "Hide Claude Code",
                     "the waiting provider offers Hide while the connected provider does not");
+                Pump(60);
+                var headerFocused = usage.Card.CloseButton.Focus();
+                var headerAdvanced = usage.Card.CloseButton.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+                var focused = System.Windows.Input.Keyboard.FocusedElement as System.Windows.FrameworkElement;
+                Check(usage.Card.SecondCard.ConnectTool.IsKeyboardFocused,
+                    $"Tab moves from the popup header to provider setup before Hide and the footer ({headerFocused}, {headerAdvanced}, {focused?.GetType().Name}.{focused?.Name})");
+                usage.Card.SecondCard.ConnectTool.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+                Check(usage.Card.SecondCard.HideTool.IsKeyboardFocused, "Tab reaches Hide after the provider setup action");
                 ClickWpf(usage.Card.SecondCard.ConnectTool);
                 Check(selectedProvider == 1, "dual setup action routes to Claude Code");
                 usage.Present([claude], AppTheme.Current);
@@ -333,12 +341,19 @@ internal static class UiTests
         var preferencesPath = Path.Combine(fixture.FullName, "preferences.json");
         var preferences = new UserPreferences(preferencesPath)
         {
-            EnabledProviders = [CodexUsageProvider.ProviderId, ClaudeUsageProvider.ProviderId]
+            EnabledProviders = [CodexUsageProvider.ProviderId, ClaudeUsageProvider.ProviderId],
+            LastUpdateCheckUtc = DateTimeOffset.UtcNow.AddMinutes(-5)
         };
         var claude = new ClaudeSetup(Path.Combine(fixture.FullName, "claude"), Path.Combine(fixture.FullName, "export"));
         claude.Install();
+        var updateChecks = 0;
+        var updateResult = new TaskCompletionSource<ReleaseUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var context = new NotchApplicationContext(clientFactory: () => new CodexUsageClient(() => transports.Dequeue()), trayBounds: () => icon,
-            preferences: preferences, claude: claude);
+            preferences: preferences, claude: claude, checkForUpdate: (_, _) =>
+            {
+                updateChecks++;
+                return updateResult.Task;
+            });
         var provider = (CodexUsageProvider)context.FindProvider(CodexUsageProvider.ProviderId)!;
         UsageState State() => Field<UsageState>(provider, "_state");
         var connect = Field<ToolStripMenuItem>(context, "_connect");
@@ -351,7 +366,11 @@ internal static class UiTests
                 "tray menu omits the redundant position submenu");
             check(menu.Items.OfType<ToolStripLabel>().Any(item => item.Text == $"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}"),
                 "tray menu displays the installed version");
-            Until(() => State().Status == ConnectionStatus.Ready);
+            Until(() => State().Status == ConnectionStatus.Ready && provider.View(DateTimeOffset.UtcNow).CanRefresh);
+            var next = Field<RefreshSchedule>(provider, "_schedule").Next;
+            initial.Push("{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":80}}}}");
+            Until(() => State().Snapshot?.Primary?.Remaining == 20);
+            check(Field<RefreshSchedule>(provider, "_schedule").Next == next, "usage notification preserves the periodic full-read deadline");
             var tray = Field<TrayHost>(context, "_tray");
             Cursor.Position = new Point(icon.Left + icon.Width / 2, icon.Top + icon.Height / 2);
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x406));
@@ -377,6 +396,49 @@ internal static class UiTests
             Pump(40);
             check(settings.SettingsBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
                 "Settings fits at standard text size on this display");
+            settings.HeaderClose.Focus();
+            settings.HeaderClose.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
+            check(settings.CodexToggle.IsKeyboardFocused, "Tab moves from the Settings header to tool controls before the footer");
+            var lastCheck = preferences.LastUpdateCheckUtc;
+            ClickWpf(settings.CheckUpdates);
+            ClickWpf(settings.CheckUpdates);
+            Until(() => updateChecks > 0);
+            check(updateChecks == 1 && !settings.CheckUpdates.IsEnabled && settings.UpdateStatus.Text == "Checking for updates…",
+                "Check for updates runs immediately after a recent check and rejects duplicate requests");
+            updateResult.SetResult(null);
+            Until(() => settings.CheckUpdates.IsEnabled);
+            check(settings.UpdateStatus.Text == "You’re up to date." && preferences.LastUpdateCheckUtc > lastCheck,
+                "a successful manual check reports the result and stores the check time");
+            lastCheck = preferences.LastUpdateCheckUtc;
+            updateResult = new TaskCompletionSource<ReleaseUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ClickWpf(settings.CheckUpdates);
+            Until(() => updateChecks == 2);
+            updateResult.SetException(new HttpRequestException("Test connection failure"));
+            Until(() => settings.CheckUpdates.IsEnabled);
+            check(updateChecks == 2 && settings.UpdateStatus.Text.Contains("Please try again") && preferences.LastUpdateCheckUtc == lastCheck,
+                "a failed manual check reports the error and allows retry");
+            updateResult = new TaskCompletionSource<ReleaseUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ClickWpf(settings.CheckUpdates);
+            Until(() => updateChecks == 3);
+            var settingsHandle = DesktopWindow.Handle(settings);
+            var declined = false;
+            using (var dismissOffer = new System.Windows.Forms.Timer { Interval = 20 })
+            {
+                dismissOffer.Tick += (_, _) =>
+                {
+                    var prompt = GetLastActivePopup(settingsHandle);
+                    if (prompt == settingsHandle || GetWindow(prompt, 4) != settingsHandle) return;
+                    var no = GetDlgItem(prompt, 7);
+                    if (no == IntPtr.Zero) return;
+                    declined = PostMessage(prompt, 0x0111, (IntPtr)7, no);
+                    if (declined) dismissOffer.Stop();
+                };
+                dismissOffer.Start();
+                updateResult.SetResult(new ReleaseUpdate(new Version(99, 0, 0), new Uri("https://example.invalid/update.exe"), new string('a', 64)));
+                Until(() => settings.CheckUpdates.IsEnabled);
+            }
+            check(declined && settings.IsVisible && settings.UpdateStatus.Text == "Version 99.0.0 is available.",
+                "an available update is offered in a prompt owned by Settings and declining leaves the app running");
             ClickOption(showClaude);
             check(showClaude.IsChecked == true && !preferences.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId),
                 "Settings restores visibility for a hidden provider");
@@ -401,6 +463,24 @@ internal static class UiTests
             }));
             ClickWpf(settings.MoveStrip);
             check(openedPosition && settings.IsVisible, "Settings opens the existing position dialog and returns to Settings");
+            ClickWpf(settings.OpenDiagnostics);
+            var diagnostics = Field<DiagnosticsDialog>(context, "_diagnosticsDialog");
+            check(diagnostics.IsVisible && diagnostics.Owner == settings && diagnostics.ReportText.IsReadOnly,
+                "Settings opens an owned window with a reviewable diagnostic report");
+            ClickWpf(diagnostics.CheckClaude);
+            check(diagnostics.ReportText.Text.Contains("No local report was found") &&
+                !diagnostics.ReportText.Text.Contains(fixture.FullName), "Claude diagnostics explain the missing export without showing local paths");
+            initial.ReadErrorsRemaining = 2;
+            ClickWpf(diagnostics.TestCodex);
+            Until(() => State().Status == ConnectionStatus.Retrying && diagnostics.TestCodex.IsEnabled);
+            ClickWpf(diagnostics.TestCodex);
+            Until(() => State().Status == ConnectionStatus.NeedsLogin && diagnostics.TestCodex.IsEnabled);
+            check(diagnostics.ReportText.Text.Contains("Connect ChatGPT") && Field<LoginDialog?>(provider, "_login") is null,
+                "Codex diagnostics report sign-in is needed without opening a sign-in dialog");
+            ClickWpf(diagnostics.TestCodex);
+            Until(() => State().Status == ConnectionStatus.Ready && diagnostics.TestCodex.IsEnabled);
+            check(diagnostics.ReportText.Text.Contains("Updated"), "a successful Codex check updates the diagnostic report");
+            diagnostics.Close();
             settings.Activate();
             PostMessage(DesktopWindow.Handle(settings), 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
             PostMessage(DesktopWindow.Handle(settings), 0x101, (IntPtr)Keys.Escape, IntPtr.Zero);
@@ -409,10 +489,6 @@ internal static class UiTests
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x400));
             check(WpfText(popup.Card).Contains("Claude Code"), "showing a hidden provider restores its card");
             popup.Dismiss();
-            var next = Field<RefreshSchedule>(provider, "_schedule").Next;
-            initial.Push("{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":80}}}}");
-            Until(() => State().Snapshot?.Primary?.Remaining == 20);
-            check(Field<RefreshSchedule>(provider, "_schedule").Next == next, "usage notification preserves the periodic full-read deadline");
             initial.ReadErrorsRemaining = 1;
             Field<ToolStripMenuItem>(context, "_refresh").PerformClick();
             Until(() => State().Status == ConnectionStatus.Retrying);
@@ -420,8 +496,9 @@ internal static class UiTests
                 "one authentication error retries without restarting Codex or opening sign-in");
             Field<ToolStripMenuItem>(context, "_refresh").PerformClick();
             Until(() => State().Status == ConnectionStatus.Ready);
+            var readsBeforeLogin = initial.Methods.Count(method => method == "account/rateLimits/read");
             connect.PerformClick();
-            Until(() => initial.Methods.Count(method => method == "account/rateLimits/read") >= 4 && State().Status == ConnectionStatus.Ready);
+            Until(() => initial.Methods.Count(method => method == "account/rateLimits/read") > readsBeforeLogin && State().Status == ConnectionStatus.Ready);
             check(Field<LoginDialog?>(provider, "_login") is null, "immediate sign-in success closes the dialog and refreshes usage");
             check(!initial.Disposed, "sign-in reuses the existing Codex connection");
             initial.AfterLogin = null;
@@ -466,5 +543,7 @@ internal static class UiTests
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
 }

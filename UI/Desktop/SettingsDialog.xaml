@@ -11,8 +11,13 @@
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
     <Border x:Name="Frame" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
-        <DockPanel>
-            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Right" x:Name="HeaderClose" Style="{DynamicResource IconAction}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close">
@@ -21,14 +26,8 @@
                     <TextBlock Text="Settings" VerticalAlignment="Center" FontSize="{DynamicResource TitleText}" FontWeight="SemiBold" />
                 </DockPanel>
             </Border>
-            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="17,9,12,9">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="ExitApp" Style="{DynamicResource QuietAction}" />
-                    <TextBlock x:Name="VersionText" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
-                               VerticalAlignment="Center" />
-                </DockPanel>
-            </Border>
-            <ScrollViewer x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer Grid.Row="1" x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False">
                 <StackPanel Margin="16,13,16,15">
                     <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
@@ -63,10 +62,30 @@
                     </Border>
                     <WrapPanel Margin="0,12,0,0">
                         <Button x:Name="MoveStrip" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,0,4" />
+                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,4" />
+                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" Margin="0,0,0,4" />
                     </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
-        </DockPanel>
+            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="17,9,12,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <WrapPanel>
+                            <TextBlock x:Name="VersionText" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                                       VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button x:Name="CheckUpdates" Content="Check for updates" Style="{DynamicResource Action}" />
+                        </WrapPanel>
+                        <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="ExitApp" Style="{DynamicResource QuietAction}" VerticalAlignment="Top" />
+                </Grid>
+            </Border>
+        </Grid>
     </Border>
 </Window>

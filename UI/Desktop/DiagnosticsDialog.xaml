@@ -1,0 +1,99 @@
+<Window x:Class="AIUsageOverview.DiagnosticsDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Connection diagnostics" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="Manual" Background="{DynamicResource Panel}" Foreground="{DynamicResource Ink}"
+        FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="HeaderClose" Style="{DynamicResource IconAction}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE711;" />
+                    </Button>
+                    <TextBlock Text="Connection diagnostics" VerticalAlignment="Center" TextWrapping="Wrap"
+                               FontSize="{DynamicResource TitleText}" FontWeight="SemiBold" />
+                </DockPanel>
+            </Border>
+            <Grid Grid.Row="1" Margin="16,13,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="Run a check, then review the report before sharing it." TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedInk}" Margin="0,0,0,10" />
+                <WrapPanel Grid.Row="1">
+                    <Button x:Name="TestCodex" Content="Test Codex" Style="{DynamicResource Action}" Margin="0,0,8,8" />
+                    <Button x:Name="CheckClaude" Content="Check Claude Code" Style="{DynamicResource Action}" Margin="0,0,0,8" />
+                </WrapPanel>
+                <TextBox Grid.Row="2" x:Name="ReportText" IsReadOnly="True" TextWrapping="Wrap" Padding="9"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                         Background="{DynamicResource CardSurface}" Foreground="{DynamicResource Ink}"
+                         BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Diagnostic report">
+                    <TextBox.Resources>
+                        <Style x:Key="PageScroll" TargetType="RepeatButton">
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="RepeatButton">
+                                        <Border Background="Transparent" />
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                        <Style TargetType="ScrollBar">
+                            <Setter Property="Width" Value="12" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ScrollBar">
+                                        <Border Background="{DynamicResource Panel}" Padding="3,2">
+                                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                                <Track.DecreaseRepeatButton>
+                                                    <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource PageScroll}" />
+                                                </Track.DecreaseRepeatButton>
+                                                <Track.Thumb>
+                                                    <Thumb>
+                                                        <Thumb.Template>
+                                                            <ControlTemplate TargetType="Thumb">
+                                                                <Border Background="{DynamicResource MutedInk}" CornerRadius="3" />
+                                                            </ControlTemplate>
+                                                        </Thumb.Template>
+                                                    </Thumb>
+                                                </Track.Thumb>
+                                                <Track.IncreaseRepeatButton>
+                                                    <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Style="{StaticResource PageScroll}" />
+                                                </Track.IncreaseRepeatButton>
+                                            </Track>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </TextBox.Resources>
+                </TextBox>
+            </Grid>
+            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="16,9,16,9">
+                <StackPanel>
+                    <WrapPanel>
+                        <Button x:Name="CopyReport" Content="Copy diagnostics" Style="{DynamicResource Action}" Margin="0,0,8,4" />
+                        <Button x:Name="OpenIssue" Content="Report an issue" Style="{DynamicResource QuietAction}" Margin="0,0,0,4" />
+                    </WrapPanel>
+                    <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{DynamicResource MutedInk}"
+                               FontSize="{DynamicResource SmallText}" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -73,6 +73,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
 internal static class Diagnostics
 {
     private static readonly object Gate = new();
+    public static string LogPath => Path.Combine(UserPreferences.DataDirectory, "diagnostics.log");
     public static void Write(string operation, Exception? error = null)
     {
         // Fixed operation names only. Never serialize messages, paths, payloads or URLs.
@@ -81,7 +82,7 @@ internal static class Diagnostics
             try
             {
                 Directory.CreateDirectory(UserPreferences.DataDirectory);
-                var path = Path.Combine(UserPreferences.DataDirectory, "diagnostics.log");
+                var path = LogPath;
                 if (File.Exists(path) && new FileInfo(path).Length > 128 * 1024) File.Move(path, path + ".1", true);
                 File.AppendAllText(path, $"{DateTimeOffset.UtcNow:O} {operation} {error?.GetType().Name ?? "ok"} {error?.HResult ?? 0}\n");
             }

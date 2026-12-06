@@ -25,23 +25,29 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}");
     private readonly string? _smokeReport;
     private readonly Func<CodexUsageClient> _clientFactory;
+    private readonly Func<Version, CancellationToken, Task<ReleaseUpdate?>> _checkForUpdate;
     private readonly Func<Rectangle> _trayBounds;
     private PositionDialog? _positionDialog;
     private SettingsDialog? _settingsDialog;
+    private DiagnosticsDialog? _diagnosticsDialog;
     private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Current;
     private DateTimeOffset _nextPaint;
     private DateTimeOffset _nextTopMost;
     private bool _exit;
     private bool _disposed;
+    private bool _updateInProgress;
+    private string? _updateStatus;
     private string? _iconKey;
     internal IUsageProvider? FindProvider(string id) => _providers.Find(id);
 
     public NotchApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null,
-        UserPreferences? preferences = null, ClaudeSetup? claude = null)
+        UserPreferences? preferences = null, ClaudeSetup? claude = null,
+        Func<Version, CancellationToken, Task<ReleaseUpdate?>>? checkForUpdate = null)
     {
         _smokeReport = smokeReport;
         _clientFactory = clientFactory ?? (() => new CodexUsageClient());
+        _checkForUpdate = checkForUpdate ?? ReleaseUpdater.CheckAsync;
         _trayBounds = trayBounds ?? _tray.IconBounds;
         _preferences = preferences ?? new UserPreferences();
         _claude = claude ?? new ClaudeSetup();
@@ -101,7 +107,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _strip.HoverRequested += () =>
         {
             if (_popup is { Interactive: true } || _menu.Visible || _positionDialog is not null ||
-                _settingsDialog is { IsKeyboardFocusWithin: true }) return;
+                _settingsDialog is { IsKeyboardFocusWithin: true } || _diagnosticsDialog is { IsKeyboardFocusWithin: true }) return;
             OpenPopup(() => _strip.Bounds, true, false);
         };
         _strip.Selected += () =>
@@ -136,29 +142,52 @@ internal sealed class NotchApplicationContext : ApplicationContext
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
         catch (Exception error) { Diagnostics.Write("update-cleanup", error); }
     }
-    private async Task CheckForUpdatesAsync()
+    private async Task CheckForUpdatesAsync(bool manual = false)
     {
+        if (_exit || _updateInProgress) return;
         var now = DateTimeOffset.UtcNow;
-        if (_preferences.LastUpdateCheckUtc is { } last && now >= last && now - last < TimeSpan.FromDays(1)) return;
-        ReleaseUpdate? update;
+        if (!manual && _preferences.LastUpdateCheckUtc is { } last && now >= last && now - last < TimeSpan.FromDays(1)) return;
+        _updateInProgress = true;
+        _updateStatus = "Checking for updates…";
+        _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
         try
         {
             var installed = typeof(NotchApplicationContext).Assembly.GetName().Version ?? new Version(0, 0, 0);
-            update = await ReleaseUpdater.CheckAsync(installed, _shutdown.Token);
+            var update = await _checkForUpdate(installed, _shutdown.Token);
+            if (_exit) return;
             _preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
             if (!_preferences.Save()) Diagnostics.Write("update-check-setting");
+
+            if (update is null)
+            {
+                _updateStatus = manual ? "You’re up to date." : null;
+                return;
+            }
+
+            var version = AppVersion.Display(update.Version);
+            _updateStatus = manual ? $"Version {version} is available." : null;
+            _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
+
+            var answer = MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
+                $"AI Usage Overview v{version} is available. Download and install it now?",
+                "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes && !_exit) await InstallUpdateAsync(update);
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { return; }
         catch (Exception error)
         {
             Diagnostics.Write("update-check", error);
-            return;
+            _updateStatus = manual ? "Couldn’t check for updates. Please try again." : null;
         }
-        if (_exit || update is null) return;
-        var answer = MessageBox.Show($"AI Usage Overview v{AppVersion.Display(update.Version)} is available. Download and install it now?",
-            "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-        if (answer != DialogResult.Yes || _exit) return;
+        finally
+        {
+            _updateInProgress = false;
+            _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
+        }
+    }
 
+    private async Task InstallUpdateAsync(ReleaseUpdate update)
+    {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         using var dialog = new UpdateProgressDialog(update.Version, _theme);
         dialog.CancelRequested += cancellation.Cancel;
@@ -179,7 +208,8 @@ internal sealed class NotchApplicationContext : ApplicationContext
         {
             Diagnostics.Write("update-download", error);
             dialog.Hide();
-            MessageBox.Show("The update could not be installed. The current app is unchanged. Please try again later or download it from GitHub Releases.",
+            MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
+                "The update could not be installed. The current app is unchanged. Please try again later or download it from GitHub Releases.",
                 "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
@@ -217,12 +247,46 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _settingsDialog = dialog;
         dialog.Closed += (_, _) => _settingsDialog = null;
         dialog.ProviderVisibilityChanged += SetProviderVisibility;
+        dialog.UpdateCheckRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
+        dialog.DiagnosticsRequested += OpenDiagnosticsDialog;
+        dialog.PresentUpdateCheck(_updateInProgress, _updateStatus);
         dialog.UpdateTheme(_theme);
         PresentSettings();
         dialog.ShowOn(work);
     }
 
     private void PresentSettings() => _settingsDialog?.Present(_preferences.HiddenProviders);
+
+    private void OpenDiagnosticsDialog()
+    {
+        if (_exit || _settingsDialog is not { } settings) return;
+        if (_diagnosticsDialog is not null)
+        {
+            _diagnosticsDialog.Activate();
+            return;
+        }
+        var dialog = new DiagnosticsDialog(_version.Text ?? "Version unknown", ConnectionDiagnostics.ReadRecentEvents());
+        _diagnosticsDialog = dialog;
+        dialog.Closed += (_, _) => _diagnosticsDialog = null;
+        dialog.TestCodexRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_exit && _providers.Find(CodexUsageProvider.ProviderId) is CodexUsageProvider codex) codex.TestConnection();
+        }));
+        dialog.CheckClaudeRequested += () =>
+        {
+            dialog.ShowClaudeResult(_claude.CheckExport(DateTimeOffset.UtcNow));
+            PresentDiagnostics();
+        };
+        PresentDiagnostics();
+        dialog.ShowFor(settings, _theme);
+    }
+
+    private void PresentDiagnostics()
+    {
+        if (_diagnosticsDialog is not { } dialog) return;
+        var now = DateTimeOffset.UtcNow;
+        dialog.Present(_providers.Find(CodexUsageProvider.ProviderId)?.View(now), _providers.Find(ClaudeUsageProvider.ProviderId)?.View(now));
+    }
 
     private void OpenPositionDialog()
     {
@@ -402,6 +466,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _claudeToggle.Checked = _providers.Find(ClaudeUsageProvider.ProviderId) is not null;
         _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
         PresentSettings();
+        PresentDiagnostics();
         var iconTheme = AppTheme.Taskbar;
         var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}/{view.Accent}"));
         var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{iconTheme}";
@@ -414,6 +479,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _providers.UpdateTheme(_theme);
         _positionDialog?.UpdateTheme(_theme);
         _settingsDialog?.UpdateTheme(_theme);
+        _diagnosticsDialog?.UpdateTheme(_theme);
         _strip.Reposition(); _strip.RestoreTopMost(); Present();
     }
     private void OnResumed()
@@ -429,6 +495,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _exit = true; _tick.Stop(); _shutdown.Cancel();
         _popup?.Dismiss(); _strip.Hide(); _menu.Close();
         _positionDialog?.Close();
+        _diagnosticsDialog?.Close();
         _settingsDialog?.Close();
         try { await _providers.DisposeAsync(); }
         catch (Exception error) { Diagnostics.Write("shutdown", error); }
@@ -441,6 +508,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _disposed = true;
             _exit = true; _shutdown.Cancel();
             _providers.Abort();
+            _diagnosticsDialog?.Close();
             _settingsDialog?.Close();
             _tick.Dispose(); _popup?.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
             _shutdown.Dispose();

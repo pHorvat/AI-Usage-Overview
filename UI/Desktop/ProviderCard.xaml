@@ -23,7 +23,7 @@
                 <TextBlock x:Name="PrimaryReset" Foreground="{DynamicResource MutedInk}" FontSize="{DynamicResource SmallText}"
                            Margin="0,5,0,0" TextWrapping="Wrap" />
             </StackPanel>
-            <ItemsControl x:Name="Secondary">
+            <ItemsControl x:Name="Secondary" Focusable="False">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,9,0,0" Padding="0,8,0,0">
@@ -57,10 +57,14 @@
                 <TextBlock x:Name="RecoveryDetails" Margin="0,4,0,0" FontSize="{DynamicResource SmallText}"
                            Foreground="{DynamicResource MutedInk}" TextWrapping="Wrap" />
             </StackPanel>
-            <DockPanel x:Name="Actions" Margin="0,9,0,0">
-                <Button x:Name="HideTool" DockPanel.Dock="Right" Content="Hide" Style="{DynamicResource QuietAction}" />
+            <Grid x:Name="Actions" Margin="0,9,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <Button x:Name="ConnectTool" Style="{DynamicResource Action}" />
-            </DockPanel>
+                <Button Grid.Column="1" x:Name="HideTool" Content="Hide" Style="{DynamicResource QuietAction}" />
+            </Grid>
         </StackPanel>
     </Border>
 </UserControl>

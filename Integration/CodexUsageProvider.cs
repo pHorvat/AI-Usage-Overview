@@ -59,6 +59,7 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
     }
 
     public void Refresh() => StartRefresh();
+    public void TestConnection() => StartRefresh(allowSignInPrompt: false);
     public void Connect() => StartLogin();
     public void UpdateTheme(AppTheme theme) => _login?.UpdateTheme(theme);
 
@@ -114,8 +115,9 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
         });
         return client;
     }
-    private void StartRefresh() { if (!_busy && !_exit && _loginId is null) _operation = RefreshAsync(); }
-    private async Task RefreshAsync()
+    private void StartRefresh(bool allowSignInPrompt = true)
+    { if (!_busy && !_exit && _loginId is null) _operation = RefreshAsync(allowSignInPrompt); }
+    private async Task RefreshAsync(bool allowSignInPrompt)
     {
         _busy = true; Publish();
         var offerLogin = false;
@@ -138,7 +140,8 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
             if (error is RpcFailure { NeedsLogin: true } && ++_authFailures >= 2)
             {
                 _state = new(null, ConnectionStatus.NeedsLogin, null);
-                offerLogin = !_autoLoginOffered; _autoLoginOffered = true;
+                offerLogin = allowSignInPrompt && !_autoLoginOffered;
+                if (offerLogin) _autoLoginOffered = true;
             }
             else
             {

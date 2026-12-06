@@ -48,11 +48,15 @@ internal static class ReleaseUpdater
     internal static ReleaseUpdate? Parse(JsonElement release, string edition, Version installed)
     {
         if (release.ValueKind != JsonValueKind.Object || !release.TryGetProperty("tag_name", out var tagValue) ||
-            tagValue.ValueKind != JsonValueKind.String) return null;
+            tagValue.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("Release metadata is missing its version.");
         var tag = tagValue.GetString();
         if (tag is null || !System.Text.RegularExpressions.Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$") ||
-            !Version.TryParse(tag[1..], out var version) || version <= installed ||
-            !release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+            !Version.TryParse(tag[1..], out var version))
+            throw new InvalidDataException("Release metadata has an invalid version.");
+        if (version <= installed) return null;
+        if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("The update has no download list.");
 
         foreach (var asset in assets.EnumerateArray())
         {
@@ -66,7 +70,7 @@ internal static class ReleaseUpdater
             if (digest is null || !System.Text.RegularExpressions.Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}$")) continue;
             return new ReleaseUpdate(version, new Uri(expectedUrl), digest[7..]);
         }
-        return null;
+        throw new InvalidDataException("The update has no verified download for the installed edition.");
     }
 
     public static async Task<string> DownloadAsync(ReleaseUpdate update, string executable, IProgress<int> progress,
