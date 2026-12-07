@@ -61,7 +61,9 @@ In **Settings → Display and startup**, use **Dark theme** and **Text size** to
 
 ## Upgrade from Codex Usage Notch
 
-The app checks for new versions. Accepting the prompt opens the GitHub release page in your browser and the prompt identifies your edition. After downloading, exit the running app through the tray before replacing its executable. Keeping the same filename and location preserves existing shortcuts and Windows startup entries.
+The app checks for new versions. In a release build, accept the prompt to download and install the matching edition. The app verifies the download, replaces the executable in place, and restarts. If the new version fails to start, the updater attempts to restore the previous executable. Keeping the same filename and location preserves existing shortcuts and Windows startup entries.
+
+If your copy opens GitHub Releases, download the matching edition and exit the running app through the tray before replacing its executable. Once you’re running a release with in-app updates, future updates can install from the prompt.
 
 GitHub Releases includes `CodexUsageNotch.exe` and `CodexUsageNotch-lite.exe` for compatibility with older versions. If you switch to a renamed executable, update your shortcuts and manage any old startup entry in Windows. The app imports your existing display preferences on first launch.
 

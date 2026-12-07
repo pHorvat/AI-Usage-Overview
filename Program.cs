@@ -16,14 +16,24 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        if (args is ["--apply-update", var executable, var staged, var pid, var sha256])
+        {
+            if (!ReleaseUpdater.IsUpdateHelper() || !int.TryParse(pid, out var oldPid) || oldPid <= 0) return 1;
+            return ReleaseUpdater.Apply(executable, staged, oldPid, sha256);
+        }
         if (args is ["--render-previews", var directory])
         {
             try { PreviewRenderer.Render(directory); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
+        EventWaitHandle? ready = null;
+        if (args is ["--update-ready", var updateId] &&
+            (!Guid.TryParseExact(updateId, "N", out _) || !EventWaitHandle.TryOpenExisting(ReleaseUpdater.ReadyEventName(updateId), out ready)))
+            return 1;
+        using var updateReady = ready;
         var smoke = args is ["--smoke-test", _];
         using var mutex = new Mutex(true, "Local\\CodexUsageNotch-" + WindowsIdentity.GetCurrent().User?.Value + (smoke ? "-smoke" : ""), out var first);
-        if (!first) return 0;
+        if (!first) return updateReady is null ? 0 : 1;
         try
         {
             using var context = new NotchApplicationContext(smoke ? args[1] : null);
@@ -34,9 +44,23 @@ internal static class Program
                 Diagnostics.Write("ui-error", e.Exception);
                 await context.ExitAsync();
             };
+            EventHandler? signalReady = null;
+            if (updateReady is not null)
+            {
+                signalReady = (_, _) =>
+                {
+                    Application.Idle -= signalReady;
+                    if (!uiFailed) updateReady.Set();
+                };
+                Application.Idle += signalReady;
+            }
             Application.ThreadException += handler;
             try { Application.Run(context); }
-            finally { Application.ThreadException -= handler; }
+            finally
+            {
+                Application.Idle -= signalReady;
+                Application.ThreadException -= handler;
+            }
             if (uiFailed) return 1;
             return 0;
         }
@@ -44,7 +68,7 @@ internal static class Program
         {
             Diagnostics.Write("application", error);
             if (smoke) File.AppendAllText(args[1], "error=" + error.GetType().Name + "\n" + error.StackTrace + "\n");
-            if (!smoke) MessageBox.Show("AI Usage Overview could not start. See diagnostics.log in %LocalAppData%\\AIUsageOverview.",
+            if (!smoke && updateReady is null) MessageBox.Show("AI Usage Overview could not start. See diagnostics.log in %LocalAppData%\\AIUsageOverview.",
                 "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

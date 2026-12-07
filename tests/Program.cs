@@ -2,9 +2,16 @@ using AIUsageOverview;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 internal static class Tests
 {
+    private sealed class ReleaseResponseHandler(byte[] bytes) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+
     private static int _count;
     private const string Full = "{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":62,\"windowDurationMins\":300,\"resetsAt\":1800000000},\"secondary\":{\"usedPercent\":10,\"windowDurationMins\":10080}}}";
     [STAThread]
@@ -307,7 +314,7 @@ internal static class Tests
                 Check(AppVersion.Display(new Version(1, 2, 6, 0)) == "1.2.6" &&
                     AppVersion.Display(new Version(1, 2, 6, 1)) == "1.2.6.1");
             });
-            Run("v2 manifests link to the release page and identify the correct asset", () =>
+            Run("v2 manifests match the edition and retain the verified download metadata", () =>
             {
                 const string tag = "v2.0.1";
                 const string url = "https://github.com/pHorvat/AI-Usage-Overview/releases/download/" + tag + "/";
@@ -329,8 +336,70 @@ internal static class Tests
                 {
                     var canonical = ReleaseUpdater.AssetName(edition);
                     var update = ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0, 1));
-                    Check(update?.AssetName == canonical && update.ReleasePage.AbsoluteUri == releasePage);
+                    Check(update?.AssetName == canonical && update.ReleasePage.AbsoluteUri == releasePage &&
+                        update.Download.AbsoluteUri == url + canonical && update.Sha256 == new string('a', 64));
                 }
+            });
+            await RunAsync("updater verifies downloaded files and removes rejected staging", async () =>
+            {
+                var testExecutable = Path.Combine(AppContext.BaseDirectory, "AIUsageOverview.Tests.exe");
+                var version = Version.Parse(FileVersionInfo.GetVersionInfo(testExecutable).FileVersion!);
+                var bytes = await File.ReadAllBytesAsync(testExecutable);
+                var hash = Convert.ToHexString(SHA256.HashData(bytes));
+                using var client = new HttpClient(new ReleaseResponseHandler(bytes));
+                var uri = new Uri("https://example.invalid/release.exe");
+                var update = new ReleaseUpdate(version, uri, "release.exe", uri, hash);
+                var root = Directory.CreateTempSubdirectory("usage-download-");
+                try
+                {
+                    var executable = Path.Combine(root.FullName, "AIUsageOverview-lite.exe");
+                    var progress = new Progress<int>();
+                    var staged = await ReleaseUpdater.DownloadAsync(update, executable, progress, default, client);
+                    Check(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(staged))) == hash);
+                    File.Delete(staged);
+
+                    await ThrowsAsync<InvalidDataException>(() => ReleaseUpdater.DownloadAsync(update with { Sha256 = new string('0', 64) },
+                        executable, progress, default, client));
+                    var wrongVersion = new Version(version.Major, version.Minor, version.Build, version.Revision + 1);
+                    await ThrowsAsync<InvalidDataException>(() => ReleaseUpdater.DownloadAsync(update with { Version = wrongVersion },
+                        executable, progress, default, client));
+                    Check(!root.EnumerateFiles().Any());
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            Run("updater keeps the installed path and rolls back a failed restart", () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-apply-");
+                try
+                {
+                    foreach (var name in new[] { "AIUsageOverview.exe", "AIUsageOverview-lite.exe", "CodexUsageNotch-lite.exe", "My usage tracker.exe" })
+                    {
+                        var executable = Path.Combine(root.FullName, name);
+                        var staged = executable + ".update-" + Guid.NewGuid().ToString("N") + ".exe";
+                        File.WriteAllText(executable, "v1");
+                        File.WriteAllText(staged, "v2");
+                        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
+                        var result = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash,
+                            (path, verifyStartup) => path == executable && verifyStartup && File.ReadAllText(path) == "v2",
+                            message => throw new InvalidOperationException(message));
+                        Check(result == 0 && File.ReadAllText(executable) == "v2");
+
+                        File.WriteAllText(staged, "v3");
+                        hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
+                        string? failure = null;
+                        result = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash,
+                            (path, verifyStartup) => !verifyStartup && path == executable && File.ReadAllText(path) == "v2",
+                            message => failure = message);
+                        Check(result == 1 && failure?.Contains("previous version was restarted") == true && File.ReadAllText(executable) == "v2");
+                        Check(!File.Exists(staged) && !root.EnumerateFiles("*.backup-*").Any());
+
+                        File.WriteAllText(staged, "modified after download");
+                        result = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash,
+                            (_, verifyStartup) => !verifyStartup, _ => { });
+                        Check(result == 1 && !File.Exists(staged) && File.ReadAllText(executable) == "v2");
+                    }
+                }
+                finally { root.Delete(recursive: true); }
             });
             Run("recovery details explain the failed step and next attempt", () =>
             {

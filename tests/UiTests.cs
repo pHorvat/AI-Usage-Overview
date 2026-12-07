@@ -427,7 +427,8 @@ internal static class UiTests
                 };
                 dismissOffer.Start();
                 updateResult.SetResult(new ReleaseUpdate(new Version(99, 0, 0),
-                    new Uri("https://github.com/pHorvat/AI-Usage-Overview/releases/tag/v99.0.0"), "AIUsageOverview-lite.exe"));
+                    new Uri("https://github.com/pHorvat/AI-Usage-Overview/releases/tag/v99.0.0"), "AIUsageOverview-lite.exe",
+                    new Uri("https://github.com/pHorvat/AI-Usage-Overview/releases/download/v99.0.0/AIUsageOverview-lite.exe"), new string('a', 64)));
                 Until(() => settings.CheckUpdates.IsEnabled);
             }
             check(declined && settings.IsVisible && settings.UpdateStatus.Text == "Version 99.0.0 is available.",

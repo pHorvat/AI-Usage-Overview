@@ -130,7 +130,11 @@ internal sealed class NotchApplicationContext : ApplicationContext
             if (_smokeReport is null)
             {
                 StartRefresh();
-                if (clientFactory is null) _ = CheckForUpdatesAsync();
+                if (clientFactory is null)
+                {
+                    _ = CheckForUpdatesAsync();
+                    if (ReleaseUpdater.InPlaceExecutable() is not null) _ = CleanupUpdateHelpersAsync();
+                }
             }
             else
             {
@@ -139,6 +143,18 @@ internal sealed class NotchApplicationContext : ApplicationContext
             }
         }));
     }
+
+    private async Task CleanupUpdateHelpersAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), _shutdown.Token);
+            ReleaseUpdater.CleanupHelpers();
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
+        catch (Exception error) { Diagnostics.Write("update-cleanup", error); }
+    }
+
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
         if (_exit || _updateInProgress) return;
@@ -165,11 +181,14 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _updateStatus = manual ? $"Version {version} is available." : null;
             _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
 
+            var executable = ReleaseUpdater.InPlaceExecutable();
+            var action = executable is null ? "Open the GitHub release page?" : "Download and install it now?";
             var answer = MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
-                $"AI Usage Overview v{version} is available. Open the GitHub release page?\n\nYour edition is {update.AssetName}.",
+                $"AI Usage Overview v{version} is available. {action}\n\nYour edition is {update.AssetName}.",
                 "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-            if (answer == DialogResult.Yes && !_exit)
-                OpenExternal(update.ReleasePage.AbsoluteUri, "update-page-open", "Open GitHub Releases in your browser to view this update.");
+            if (answer != DialogResult.Yes || _exit) return;
+            if (executable is null) OpenReleasePage(update);
+            else await InstallUpdateAsync(update, executable);
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { return; }
         catch (Exception error)
@@ -183,6 +202,47 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
         }
     }
+
+    private async Task InstallUpdateAsync(ReleaseUpdate update, string executable)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        using var dialog = new UpdateProgressDialog(update.Version, _theme);
+        dialog.CancelRequested += cancellation.Cancel;
+        dialog.Show(DesktopWindow.Owner(_settingsDialog));
+        string? staged = null;
+        try
+        {
+            staged = await ReleaseUpdater.DownloadAsync(update, executable, new Progress<int>(dialog.SetProgress), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            ReleaseUpdater.LaunchHelper(executable, staged, update.Sha256);
+            staged = null; // The helper now owns the staged file.
+            dialog.Finish();
+            await ExitAsync();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            if (!_exit) _updateStatus = "Update cancelled.";
+        }
+        catch (Exception error)
+        {
+            Diagnostics.Write("update-install", error);
+            if (_exit) return;
+            dialog.Finish();
+            _updateStatus = "Couldn’t install the update.";
+            var answer = MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
+                "Couldn’t install the update. Open GitHub Releases to download it manually?",
+                "Update failed", MessageBoxButtons.YesNo, MessageBoxIcon.Error, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes && !_exit) OpenReleasePage(update);
+        }
+        finally
+        {
+            dialog.Finish();
+            if (staged is not null) ReleaseUpdater.DeleteUpdateFile(staged, "update-staging-cleanup");
+        }
+    }
+
+    private void OpenReleasePage(ReleaseUpdate update) => OpenExternal(update.ReleasePage.AbsoluteUri, "update-page-open",
+        "Open GitHub Releases in your browser to view this update.");
 
     private void OpenExternal(string target, string operation, string failureMessage, string arguments = "")
     {
