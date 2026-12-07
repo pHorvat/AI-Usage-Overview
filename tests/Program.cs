@@ -1,8 +1,6 @@
 using AIUsageOverview;
 using System.Text.Json;
 using System.Threading.Channels;
-using System.Security.Cryptography;
-using System.Net;
 using System.Diagnostics;
 
 internal static class Tests
@@ -125,19 +123,22 @@ internal static class Tests
                     File.WriteAllText(path, "{\"taskbarUsageRingEnabled\":true,\"futurePreference\":42}");
                     var preferences = new UserPreferences(path); preferences.Load();
                     Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5 &&
-                        preferences.HiddenProviders.Count == 0);
+                        preferences.HiddenProviders.Count == 0 && !preferences.DarkTheme && preferences.TextSizePercent == 100);
                     preferences.StripVisible = false; preferences.StripPosition = 0.37;
+                    preferences.DarkTheme = true; preferences.TextSizePercent = 175;
                     preferences.HiddenProviders.Add(ClaudeUsageProvider.ProviderId);
                     preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z"); Check(preferences.Save());
                     var next = new UserPreferences(path); next.Load();
                     Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 &&
+                        next.DarkTheme && next.TextSizePercent == 175 &&
                         next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc &&
                         next.HiddenProviders.SetEquals([ClaudeUsageProvider.ProviderId]));
                     Check(File.ReadAllText(path).Contains("futurePreference"));
                     File.WriteAllText(path, "{\"stripAlignment\":\"Right\"}");
                     var legacy = new UserPreferences(path); legacy.Load(); Check(legacy.StripPosition == 1);
-                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\"}");
-                    var invalid = new UserPreferences(path); invalid.Load(); Check(invalid.StripPosition == 0.5);
+                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\",\"darkTheme\":\"yes\",\"textSizePercent\":300}");
+                    var invalid = new UserPreferences(path); invalid.Load();
+                    Check(invalid.StripPosition == 0.5 && !invalid.DarkTheme && invalid.TextSizePercent == 100);
                     File.WriteAllText(path, "corrupt"); var corrupt = new UserPreferences(path); corrupt.Load(); Check(corrupt.StripVisible && !corrupt.RingEnabled);
                 }
                 finally { File.Delete(path); Directory.Delete(directory); }
@@ -266,9 +267,11 @@ internal static class Tests
                     var events = ConnectionDiagnostics.ReadRecentEvents(path);
                     Check(events.Length == 12 && events.All(entry => entry.Contains("usage-refresh  TimeoutException")));
                     File.WriteAllLines(path, [$"{now:O} settings-write IOException -1", $"{now:O} login-start secret-value -2",
-                        $"{now:O} usage-refresh TimeoutException -3 raw provider output"]);
+                        $"{now:O} usage-refresh TimeoutException -3 raw provider output",
+                        $"{now:O} startup-setting UnauthorizedAccessException -2147024891"]);
                     events = ConnectionDiagnostics.ReadRecentEvents(path);
-                    Check(events.Length == 1 && events[0].Contains("login-start  Error  -2") && !events[0].Contains("secret-value"));
+                    Check(events.Length == 2 && events[0].Contains("login-start  Error  -2") && !events[0].Contains("secret-value"));
+                    Check(events[1].Contains("startup-setting  UnauthorizedAccessException  -2147024891"));
                 }
                 finally { File.Delete(path); }
             });
@@ -290,7 +293,8 @@ internal static class Tests
                 } });
                 using var doc = JsonDocument.Parse(json);
                 var update = ReleaseUpdater.Parse(doc.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 5, 0));
-                Check(update?.Version == new Version(1, 2, 6) && update.Download.AbsoluteUri.EndsWith("CodexUsageNotch-lite.exe"));
+                Check(update?.Version == new Version(1, 2, 6) && update.AssetName == "CodexUsageNotch-lite.exe" &&
+                    update.ReleasePage.AbsoluteUri == "https://github.com/pHorvat/AI-Usage-Overview/releases/tag/v1.2.6");
                 Check(ReleaseUpdater.Parse(doc.RootElement, "CodexUsageNotch-lite.exe", new Version(1, 2, 6, 0)) is null);
                 Throws<InvalidDataException>(() => ReleaseUpdater.Parse(doc.RootElement, "unexpected.exe", new Version(1, 2, 5, 0)));
                 using var wrongUrl = JsonDocument.Parse(json.Replace("https://github.com/", "https://example.com/"));
@@ -303,86 +307,30 @@ internal static class Tests
                 Check(AppVersion.Display(new Version(1, 2, 6, 0)) == "1.2.6" &&
                     AppVersion.Display(new Version(1, 2, 6, 1)) == "1.2.6.1");
             });
-            Run("v2 manifests support direct legacy downloads and canonical downloads by edition", () =>
+            Run("v2 manifests link to the release page and identify the correct asset", () =>
             {
                 const string tag = "v2.0.1";
                 const string url = "https://github.com/pHorvat/AI-Usage-Overview/releases/download/" + tag + "/";
+                const string releasePage = "https://github.com/pHorvat/AI-Usage-Overview/releases/tag/" + tag;
                 var payload = JsonSerializer.Serialize(new
                 {
                     tag_name = tag,
+                    html_url = "https://example.invalid/release-page",
                     assets = new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe", "AIUsageOverview.exe", "AIUsageOverview-lite.exe" }
                         .Select(name => new { name, browser_download_url = url + name, digest = "sha256:" + new string('a', 64) })
                 });
                 using var document = JsonDocument.Parse(payload);
                 foreach (var legacy in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe" })
                 {
-                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 0))?.Download.AbsoluteUri == url + legacy);
-                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 2))?.Download.AbsoluteUri == url + legacy);
+                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 0))?.AssetName == legacy);
+                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 2))?.AssetName == legacy);
                 }
                 foreach (var edition in Enum.GetValues<ReleaseEdition>())
                 {
                     var canonical = ReleaseUpdater.AssetName(edition);
-                    Check(ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0, 1))?.Download.AbsoluteUri == url + canonical);
+                    var update = ReleaseUpdater.Parse(document.RootElement, canonical, new Version(2, 0, 0, 1));
+                    Check(update?.AssetName == canonical && update.ReleasePage.AbsoluteUri == releasePage);
                 }
-            });
-            Run("update replaces the installed path and rolls back a failed restart", () =>
-            {
-                var root = Directory.CreateTempSubdirectory("usage-replace-");
-                try
-                {
-                    foreach (var name in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe", "AIUsageOverview.exe", "AIUsageOverview-lite.exe" })
-                    {
-                        var executable = Path.Combine(root.FullName, name);
-                        var staged = executable + ".update-test.exe";
-                        File.WriteAllText(executable, "v1");
-                        File.WriteAllText(staged, "v2");
-                        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
-                        var called = false;
-                        var exit = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash, (path, verifyStartup) =>
-                        {
-                            called = path == executable && verifyStartup && File.ReadAllText(path) == "v2";
-                            return called;
-                        }, _ => throw new Exception("Update failed."));
-                        Check(exit == 0 && called && File.ReadAllText(executable) == "v2");
-
-                        File.WriteAllText(staged, "v3");
-                        hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(staged)));
-                        var restored = false;
-                        string? failure = null;
-                        exit = ReleaseUpdater.Apply(executable, staged, int.MaxValue, hash, (path, verifyStartup) =>
-                        {
-                            if (verifyStartup) return false;
-                            restored = path == executable && File.ReadAllText(path) == "v2";
-                            return restored;
-                        }, message => failure = message);
-                        Check(exit == 1 && restored && failure?.Contains("previous version was restarted") == true);
-                        Check(!File.Exists(staged) && !Directory.EnumerateFiles(root.FullName, "*.backup-*").Any());
-                    }
-                }
-                finally { root.Delete(recursive: true); }
-            });
-            await RunAsync("update verifies the downloaded executable and removes corrupt staging", async () =>
-            {
-                var source = Path.Combine(AppContext.BaseDirectory, "AIUsageOverview.Tests.exe");
-                var bytes = await File.ReadAllBytesAsync(source);
-                var hash = Convert.ToHexString(SHA256.HashData(bytes));
-                var directory = Path.Combine(Path.GetTempPath(), "CodexUsageNotch-update-test-" + Guid.NewGuid());
-                Directory.CreateDirectory(directory);
-                try
-                {
-                    using var client = new HttpClient(new StaticResponseHandler(bytes));
-                    var executable = Path.Combine(directory, "AIUsageOverview.Tests.exe");
-                    var update = new ReleaseUpdate(new Version(1, 0, 0), new Uri("https://example.com/release.exe"), hash);
-                    var staged = await ReleaseUpdater.DownloadAsync(update, executable, new Progress<int>(), default, client);
-                    Check(File.Exists(staged) && Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(staged))) == hash);
-                    File.Delete(staged);
-                    await ThrowsAsync<InvalidDataException>(() => ReleaseUpdater.DownloadAsync(update with { Sha256 = new string('0', 64) }, executable,
-                        new Progress<int>(), default, client));
-                    await ThrowsAsync<InvalidDataException>(() => ReleaseUpdater.DownloadAsync(update with { Version = new Version(1, 0, 0, 1) }, executable,
-                        new Progress<int>(), default, client));
-                    Check(Directory.GetFiles(directory).Length == 0);
-                }
-                finally { Directory.Delete(directory, true); }
             });
             Run("recovery details explain the failed step and next attempt", () =>
             {
@@ -716,10 +664,5 @@ internal static class Tests
             public void Dispose() => _disposed = true;
             public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
         }
-    }
-    private sealed class StaticResponseHandler(byte[] bytes) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
     }
 }

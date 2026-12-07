@@ -13,7 +13,9 @@ Download either Windows x64 edition. [GitHub Releases](https://github.com/pHorva
 | `AIUsageOverview.exe` | Includes .NET |
 | `AIUsageOverview-lite.exe` | Requires the .NET 8 Windows Desktop Runtime |
 
-Open one edition. The app appears beside the clock, sometimes in the notification overflow area. Keep it in a stable location if you enable **Start with Windows**.
+Open one edition. The app appears beside the clock, sometimes in the notification overflow area.
+
+Use **Windows startup settings…** in the app to manage existing startup entries in Windows. To set up startup for a portable copy, follow the Startup folder instructions in Microsoft’s guide and keep the executable in a stable location. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
 - **Claude Code.** Choose **Manage tools → Set up Claude Code**. Confirm the local export setup, then use a signed-in Claude Code session. Anthropic documents the 5-hour and 7-day status-line fields on Pro, Max, and Ultra after the first API response. The app shows **Waiting for Claude Code activity** until a quota report arrives. [Claude Code status line documentation](https://code.claude.com/docs/en/statusline)
@@ -45,11 +47,13 @@ The default setup edits the user-level Claude Code settings file. If a project o
 | Click the top strip | Open the interactive card |
 | Drag the top strip | Move it along the top edge |
 | Press Escape or click elsewhere | Close the card |
-| Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, change startup, or exit |
+| Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, open Windows startup settings, or exit |
 
 The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and displays current readings in orange. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
 **Refresh now** requests a fresh Codex reading and reloads the latest local Claude report. The Claude reading is labeled **Last reported**. Repeating the same status-line data keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
+
+In **Settings → Display and startup**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
 
 ![Codex-only card in light mode](Assets/usage-card-light.png)
 
@@ -57,15 +61,15 @@ The app displays **percentage remaining**. Codex uses its primary allowance for 
 
 ## Upgrade from Codex Usage Notch
 
-If your version already offers automatic updates, accept the prompt when AI Usage Overview is available. The app updates the file you currently run, imports your display preferences, and keeps your startup entry and shortcuts working. You can continue opening `CodexUsageNotch.exe` or `CodexUsageNotch-lite.exe` at that same location. GitHub Releases includes these names so older versions can find the update.
+The app checks for new versions. Accepting the prompt opens the GitHub release page in your browser and the prompt identifies your edition. After downloading, exit the running app through the tray before replacing its executable. Keeping the same filename and location preserves existing shortcuts and Windows startup entries.
 
-Versions before 1.2.6 need a manual upgrade. To switch to a renamed download, disable **Start with Windows** in the old copy if you use it, exit through the tray, and open the new executable. Enable startup again in the new copy and update any shortcuts you use. During an accepted update the app verifies the downloaded SHA-256 digest and executable version, then replaces and restarts the running edition. If restart fails, the updater attempts to restore the previous executable.
+GitHub Releases includes `CodexUsageNotch.exe` and `CodexUsageNotch-lite.exe` for compatibility with older versions. If you switch to a renamed executable, update your shortcuts and manage any old startup entry in Windows. The app imports your existing display preferences on first launch.
 
 ## Data and privacy
 
 Codex authenticates and requests quota through its installed app-server. The app keeps the Codex reading in memory. Claude Code sends quota fields to a local helper through its status line. The helper keeps one sanitized snapshot with usage percentages, reset timestamps, and a report time. Tools handle their own sign-in. The app uses GitHub's public release API for update checks.
 
-The app stores preferences, Claude data, sanitized diagnostics, and temporary updater files under `%LocalAppData%\AIUsageOverview`. Upgrades import settings from `%LocalAppData%\CodexUsageNotch` when needed. The legacy settings file remains available for rollback. To uninstall, disable the Claude Code integration and startup if enabled, exit the app, and delete the executable. You can then remove the app's local data folder.
+The app stores preferences, Claude data, and sanitized diagnostics under `%LocalAppData%\AIUsageOverview`. Upgrades import settings from `%LocalAppData%\CodexUsageNotch` when needed. The legacy settings file remains available for rollback. To uninstall, disable the Claude Code integration in the app and any startup entry in Windows, exit the app, and delete the executable. You can then remove the app's local data folder.
 
 ## Troubleshooting
 
@@ -74,6 +78,7 @@ The app stores preferences, Claude data, sanitized diagnostics, and temporary up
 - **Codex connection interrupted.** Check the card for retry details. **Refresh now** retries immediately.
 - **Claude is still waiting.** Check that Claude Code is signed in to a supported subscription and that the export command is part of the effective status line. Use Claude Code normally to get an API response. Workspace trust and managed settings can affect whether the command runs. See the [Claude Code status-line troubleshooting guide](https://code.claude.com/docs/en/statusline#troubleshoot).
 - **Tray icon hidden.** Check Windows’ notification overflow and select **Show top indicator** if you want the strip visible.
+- **Release blocked by antivirus.** Leave the block in place and ask your antivirus vendor to review the release.
 - **Update folder is read-only.** Download the matching edition and replace the old copy after exiting it, or move to a location you can write to.
 
 ## Develop, test, and release

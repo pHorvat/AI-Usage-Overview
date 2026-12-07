@@ -10,6 +10,9 @@ internal static class TrayIconRenderer
         using var bitmap = new Bitmap(32, 32);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        // Keep the icon legible when the app and taskbar use different colors.
+        using var background = new SolidBrush(theme.Surface);
+        graphics.FillEllipse(background, 0, 0, 32, 32);
         if (ring)
         {
             if (views.Count < 2)

@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+
 namespace AIUsageOverview;
 
 internal sealed class NotchApplicationContext : ApplicationContext
@@ -14,7 +17,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
     private readonly ToolStripMenuItem _ring = new("Tray usage ring");
-    private readonly ToolStripMenuItem _startup = new("Start with Windows");
+    private readonly ToolStripMenuItem _startup = new("Windows startup settings…");
     private readonly ToolStripMenuItem _connect = new("Connect ChatGPT…");
     private readonly ToolStripMenuItem _refresh = new("Refresh now");
     private readonly ToolStripMenuItem _move = new("Move top indicator…");
@@ -31,7 +34,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private SettingsDialog? _settingsDialog;
     private DiagnosticsDialog? _diagnosticsDialog;
     private IReadOnlyList<ProviderView> _views = [];
-    private AppTheme _theme = AppTheme.Current;
+    private AppTheme _theme;
     private DateTimeOffset _nextPaint;
     private DateTimeOffset _nextTopMost;
     private bool _exit;
@@ -53,6 +56,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _claude = claude ?? new ClaudeSetup();
         _dispatch.CreateControl();
         if (smokeReport is null && clientFactory is null && preferences is null) _preferences.Load();
+        _theme = AppTheme.FromPreferences(_preferences);
         if (smokeReport is null)
         {
             _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find()) ||
@@ -64,7 +68,6 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _visibility.Checked = _preferences.StripVisible;
         _strip.Position = _preferences.StripPosition;
         _ring.Checked = _preferences.RingEnabled;
-        _startup.Checked = smokeReport is null && StartupRegistration.IsEnabled();
         _refresh.Click += (_, _) => StartRefresh();
         _move.Click += (_, _) => OpenPositionDialog();
         _connect.Click += (_, _) => _providers.Find(CodexUsageProvider.ProviderId)?.Connect();
@@ -80,12 +83,8 @@ internal sealed class NotchApplicationContext : ApplicationContext
             PresentSettings();
         };
         _ring.Click += (_, _) => { _preferences.RingEnabled = !_preferences.RingEnabled; _ring.Checked = _preferences.RingEnabled; SavePreferences(); Present(); };
-        _startup.Click += (_, _) =>
-        {
-            if (StartupRegistration.TrySetEnabled(!_startup.Checked)) _startup.Checked = !_startup.Checked;
-            else MessageBox.Show(DesktopWindow.Owner(_settingsDialog), "Windows could not update your startup preference.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            PresentSettings();
-        };
+        _startup.Click += (_, _) => OpenPage("ms-settings:startupapps", "startup-settings-open",
+            "Open Windows Settings, then choose Apps and Startup.");
         _exitItem.Click += async (_, _) => await ExitAsync();
         _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startup,
             new ToolStripSeparator(), _version, _exitItem]);
@@ -127,7 +126,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             if (_smokeReport is null)
             {
                 StartRefresh();
-                if (clientFactory is null) { _ = CheckForUpdatesAsync(); _ = CleanupUpdateHelpersAsync(); }
+                if (clientFactory is null) _ = CheckForUpdatesAsync();
             }
             else
             {
@@ -135,12 +134,6 @@ internal sealed class NotchApplicationContext : ApplicationContext
                 Present(); OpenPopup(_trayBounds, false, false);
             }
         }));
-    }
-    private async Task CleanupUpdateHelpersAsync()
-    {
-        try { await Task.Delay(10000, _shutdown.Token); ReleaseUpdater.CleanupHelpers(); }
-        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
-        catch (Exception error) { Diagnostics.Write("update-cleanup", error); }
     }
     private async Task CheckForUpdatesAsync(bool manual = false)
     {
@@ -169,9 +162,10 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
 
             var answer = MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
-                $"AI Usage Overview v{version} is available. Download and install it now?",
+                $"AI Usage Overview v{version} is available. Open the GitHub release page?\n\nYour edition is {update.AssetName}.",
                 "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-            if (answer == DialogResult.Yes && !_exit) await InstallUpdateAsync(update);
+            if (answer == DialogResult.Yes && !_exit)
+                OpenPage(update.ReleasePage.AbsoluteUri, "update-page-open", "Open GitHub Releases in your browser to view this update.");
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { return; }
         catch (Exception error)
@@ -186,39 +180,17 @@ internal sealed class NotchApplicationContext : ApplicationContext
         }
     }
 
-    private async Task InstallUpdateAsync(ReleaseUpdate update)
+    private void OpenPage(string address, string operation, string failureMessage)
     {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-        using var dialog = new UpdateProgressDialog(update.Version, _theme);
-        dialog.CancelRequested += cancellation.Cancel;
-        dialog.Show();
-        string? staged = null;
-        var handedOff = false;
         try
         {
-            staged = await ReleaseUpdater.DownloadAsync(update, Application.ExecutablePath,
-                new Progress<int>(dialog.SetProgress), cancellation.Token);
-            if (_exit || cancellation.IsCancellationRequested) return;
-            ReleaseUpdater.LaunchHelper(Application.ExecutablePath, staged, update.Sha256);
-            handedOff = true;
-            await ExitAsync();
+            using var process = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception error)
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         {
-            Diagnostics.Write("update-download", error);
-            dialog.Hide();
-            MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
-                "The update could not be installed. The current app is unchanged. Please try again later or download it from GitHub Releases.",
-                "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            dialog.Finish();
-            if (!handedOff && staged is not null && File.Exists(staged))
-            {
-                try { File.Delete(staged); } catch (IOException) { }
-            }
+            Diagnostics.Write(operation, error);
+            MessageBox.Show(DesktopWindow.Owner(_settingsDialog), failureMessage, "AI Usage Overview",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
     private void SavePreferences()
@@ -247,6 +219,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _settingsDialog = dialog;
         dialog.Closed += (_, _) => _settingsDialog = null;
         dialog.ProviderVisibilityChanged += SetProviderVisibility;
+        dialog.AppearanceChanged += SetAppearance;
         dialog.UpdateCheckRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
         dialog.DiagnosticsRequested += OpenDiagnosticsDialog;
         dialog.PresentUpdateCheck(_updateInProgress, _updateStatus);
@@ -255,7 +228,16 @@ internal sealed class NotchApplicationContext : ApplicationContext
         dialog.ShowOn(work);
     }
 
-    private void PresentSettings() => _settingsDialog?.Present(_preferences.HiddenProviders);
+    private void PresentSettings() => _settingsDialog?.Present(_preferences);
+
+    private void SetAppearance(bool darkTheme, int textSizePercent)
+    {
+        if (_exit || (_preferences.DarkTheme == darkTheme && _preferences.TextSizePercent == textSizePercent)) return;
+        _preferences.DarkTheme = darkTheme;
+        _preferences.TextSizePercent = textSizePercent;
+        UpdateEnvironment();
+        SavePreferences();
+    }
 
     private void OpenDiagnosticsDialog()
     {
@@ -317,7 +299,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         try { _dispatch.BeginInvoke(new Action(() => { if (!_exit) action(); })); }
         catch (InvalidOperationException) { }
     }
-    private void EnableCodex() => _providers.Add(new CodexUsageProvider(Post, _clientFactory));
+    private void EnableCodex() => _providers.Add(new CodexUsageProvider(Post, _clientFactory, _theme));
     private void EnableClaude() => _providers.Add(new ClaudeUsageProvider(_claude, ConfigureClaude));
     private IEnumerable<IUsageProvider> OrderedProviders() => _providers.Active.OrderBy(provider => provider.Id == CodexUsageProvider.ProviderId ? 0 : 1);
     private IEnumerable<IUsageProvider> VisibleProviders() => OrderedProviders().Where(provider => !_preferences.HiddenProviders.Contains(provider.Id));
@@ -467,15 +449,14 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
         PresentSettings();
         PresentDiagnostics();
-        var iconTheme = AppTheme.Taskbar;
         var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}/{view.Accent}"));
-        var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{iconTheme}";
+        var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{_theme}";
         if (_iconKey != key)
-        { _tray.Update(TrayIconRenderer.Create(_views, iconTheme, _preferences.RingEnabled), text); _iconKey = key; }
+        { _tray.Update(TrayIconRenderer.Create(_views, _theme, _preferences.RingEnabled), text); _iconKey = key; }
     }
     private void UpdateEnvironment()
     {
-        _theme = AppTheme.Current; _theme.Apply(_menu);
+        _theme = AppTheme.FromPreferences(_preferences); _theme.Apply(_menu);
         _providers.UpdateTheme(_theme);
         _positionDialog?.UpdateTheme(_theme);
         _settingsDialog?.UpdateTheme(_theme);

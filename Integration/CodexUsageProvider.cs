@@ -1,6 +1,6 @@
 namespace AIUsageOverview;
 
-internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageClient> clientFactory) : IUsageProvider
+internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageClient> clientFactory, AppTheme theme) : IUsageProvider
 {
     public const string ProviderId = "codex";
     public string Id => ProviderId;
@@ -10,6 +10,7 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
     private readonly CancellationTokenSource _shutdown = new();
     private CodexUsageClient? _client;
     private LoginDialog? _login;
+    private AppTheme _theme = theme;
     private string? _loginId;
     private DateTimeOffset? _loginStarted;
     private int _loginAttempt;
@@ -61,7 +62,11 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
     public void Refresh() => StartRefresh();
     public void TestConnection() => StartRefresh(allowSignInPrompt: false);
     public void Connect() => StartLogin();
-    public void UpdateTheme(AppTheme theme) => _login?.UpdateTheme(theme);
+    public void UpdateTheme(AppTheme theme)
+    {
+        _theme = theme;
+        _login?.UpdateTheme(theme);
+    }
 
     public void Tick(DateTimeOffset now)
     {
@@ -167,7 +172,7 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
         {
             if (_login is null)
             {
-                var dialog = new LoginDialog(); _login = dialog;
+                var dialog = new LoginDialog(_theme); _login = dialog;
                 dialog.RetryRequested += StartLogin;
                 dialog.FormClosed += (_, _) =>
                 {

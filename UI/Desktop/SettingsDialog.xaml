@@ -57,13 +57,25 @@
                         <StackPanel>
                             <CheckBox x:Name="StripVisible" Style="{DynamicResource Switch}" />
                             <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
-                            <CheckBox x:Name="Startup" Style="{DynamicResource Switch}" />
+                            <CheckBox x:Name="DarkTheme" Content="Dark theme" Style="{DynamicResource Switch}" />
+                            <DockPanel Margin="0,4,0,2">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                    <Button x:Name="DecreaseTextSize" Content="−" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Decrease text size" ToolTip="Decrease text size" />
+                                    <TextBlock x:Name="TextSizeValue" VerticalAlignment="Center" Margin="8,0"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <Button x:Name="IncreaseTextSize" Content="+" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Increase text size" ToolTip="Increase text size" />
+                                </StackPanel>
+                                <TextBlock Text="Text size" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
                         </StackPanel>
                     </Border>
                     <WrapPanel Margin="0,12,0,0">
                         <Button x:Name="MoveStrip" Style="{DynamicResource Action}" Margin="0,0,7,4" />
                         <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" Margin="0,0,0,4" />
+                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" Margin="0,0,7,4" />
+                        <Button x:Name="Startup" Style="{DynamicResource Action}" Margin="0,0,0,4" />
                     </WrapPanel>
                 </StackPanel>
             </ScrollViewer>

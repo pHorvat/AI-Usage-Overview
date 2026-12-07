@@ -1,4 +1,3 @@
-using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
 namespace AIUsageOverview;
@@ -9,36 +8,21 @@ internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Co
     public static AppTheme Light => new(Color.FromArgb(250, 251, 252), Color.FromArgb(24, 32, 40), Color.FromArgb(87, 101, 112), Color.FromArgb(215, 223, 228), Color.FromArgb(225, 232, 237), false);
     public static AppTheme Night => new(Color.FromArgb(21, 25, 31), Color.FromArgb(233, 237, 242), Color.FromArgb(154, 165, 179), Color.FromArgb(48, 55, 65), Color.FromArgb(48, 56, 66), true);
     public static AppTheme Contrast => new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.WindowText, SystemColors.ControlDark, false, true);
+    public static AppTheme Default => SystemInformation.HighContrast ? Contrast : Light;
+    public float TextScale { get; init; } = 1;
     public Color ProviderSurface => HighContrast ? Surface : Dark ? Color.FromArgb(26, 31, 38) : Color.White;
     public bool AnimationsEnabled => !HighContrast && SystemParametersInfo(GetClientAreaAnimation, 0, out var enabled, 0) && enabled;
-    public static AppTheme Current => ReadWindowsTheme("AppsUseLightTheme");
-    public static AppTheme Taskbar => ReadWindowsTheme("SystemUsesLightTheme");
+
+    public static AppTheme FromPreferences(UserPreferences preferences)
+    {
+        var theme = SystemInformation.HighContrast ? Contrast : preferences.DarkTheme ? Night : Light;
+        return theme with { TextScale = preferences.TextSizePercent / 100f };
+    }
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint parameter, [MarshalAs(UnmanagedType.Bool)] out bool value, uint flags);
-    private static AppTheme ReadWindowsTheme(string setting)
-    {
-        if (SystemInformation.HighContrast) return Contrast;
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue(setting) is int n && n == 0 ? Night : Light;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return Light; }
-    }
-    public static float TextScale
-    {
-        get
-        {
-            try
-            {
-                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Accessibility");
-                return key?.GetValue("TextScaleFactor") is int n ? Math.Clamp(n / 100f, 1, 2.25f) : 1;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return 1; }
-        }
-    }
+
     public Color Accent(int remaining) => HighContrast ? SystemColors.Highlight : remaining <= 10
         ? Dark ? Color.FromArgb(255, 126, 120) : Color.FromArgb(182, 44, 44)
         : remaining <= 25 ? Dark ? Color.FromArgb(241, 188, 88) : Color.FromArgb(144, 92, 10)

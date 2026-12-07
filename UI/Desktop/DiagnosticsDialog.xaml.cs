@@ -76,7 +76,7 @@ internal sealed partial class DiagnosticsDialog : Window
 
     public void UpdateTheme(AppTheme theme, double? textScale = null)
     {
-        _textScale = textScale ?? AppTheme.TextScale;
+        _textScale = textScale ?? theme.TextScale;
         _theme.Apply(theme, _textScale);
         if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
     }

@@ -16,7 +16,7 @@ internal sealed class StripForm : Form
     private double _highlightTarget;
     private long _highlightStartedAt;
     private IReadOnlyList<ProviderView> _views = [];
-    private AppTheme _theme = AppTheme.Current;
+    private AppTheme _theme = AppTheme.Default;
     public event Action? HoverRequested;
     public event Action? Selected;
     public event Action? DragStarted;
@@ -242,15 +242,15 @@ internal sealed class LoginDialog : Form
     private Font? _font;
     private Uri? _url;
     public event Action? RetryRequested;
-    public LoginDialog()
+    public LoginDialog(AppTheme? theme = null)
     {
         Text = "Connect ChatGPT"; StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
         AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var layout = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(24) };
-        var title = new Label { Text = "Your ChatGPT allowance, at a glance", AutoSize = true, Margin = new Padding(0, 0, 0, 16) };
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 18, 0, 0) };
+        var title = new Label { Text = "Your ChatGPT allowance, at a glance", AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(0, 0, 0, 16) };
+        var actions = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(0, 18, 0, 0) };
         actions.Controls.AddRange([_open, _copy, _retry, _close]);
         layout.Controls.AddRange([title, _detail, actions]); Controls.Add(layout);
         _open.Click += (_, _) => OpenBrowser();
@@ -263,11 +263,11 @@ internal sealed class LoginDialog : Form
         _retry.Click += (_, _) => RetryRequested?.Invoke();
         _close.Click += (_, _) => Close();
         CancelButton = _close;
-        UpdateTheme(AppTheme.Current);
+        UpdateTheme(theme ?? AppTheme.Default);
     }
     public void UpdateTheme(AppTheme theme)
     {
-        var size = 10 * AppTheme.TextScale;
+        var size = 10 * theme.TextScale;
         if (_font is null || Math.Abs(_font.Size - size) > .01f)
         {
             var old = _font;

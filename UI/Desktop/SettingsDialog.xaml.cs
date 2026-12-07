@@ -11,7 +11,9 @@ internal sealed partial class SettingsDialog : Window
     private readonly List<(ToolStripMenuItem Item, ButtonBase Control)> _bindings = new();
     private readonly DesktopTheme _theme;
     private double _textScale = 1;
+    private int _textSizePercent = UserPreferences.MinimumTextSize;
     public event Action<string, bool>? ProviderVisibilityChanged;
+    public event Action<bool, int>? AppearanceChanged;
     public event Action? UpdateCheckRequested;
     public event Action? DiagnosticsRequested;
 
@@ -50,7 +52,13 @@ internal sealed partial class SettingsDialog : Window
         };
         ShowCodex.Click += (_, _) => ProviderVisibilityChanged?.Invoke(CodexUsageProvider.ProviderId, ShowCodex.IsChecked == true);
         ShowClaude.Click += (_, _) => ProviderVisibilityChanged?.Invoke(ClaudeUsageProvider.ProviderId, ShowClaude.IsChecked == true);
+        DarkTheme.Click += (_, _) => ChangeAppearance(_textSizePercent);
+        DecreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent - UserPreferences.TextSizeStep);
+        IncreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent + UserPreferences.TextSizeStep);
     }
+
+    private void ChangeAppearance(int percent) => AppearanceChanged?.Invoke(DarkTheme.IsChecked == true,
+        Math.Clamp(percent, UserPreferences.MinimumTextSize, UserPreferences.MaximumTextSize));
 
     private void Bind(ToolStripMenuItem item, ButtonBase control)
     {
@@ -58,7 +66,7 @@ internal sealed partial class SettingsDialog : Window
         control.Click += (_, _) => { if (item.Available && item.Enabled) item.PerformClick(); };
     }
 
-    public void Present(IReadOnlySet<string> hiddenProviders)
+    public void Present(UserPreferences preferences)
     {
         foreach (var (item, control) in _bindings)
         {
@@ -67,8 +75,18 @@ internal sealed partial class SettingsDialog : Window
             control.IsEnabled = item.Enabled;
             if (control is CheckBox option) option.IsChecked = item.Checked;
         }
-        ShowCodex.IsChecked = !hiddenProviders.Contains(CodexUsageProvider.ProviderId);
-        ShowClaude.IsChecked = !hiddenProviders.Contains(ClaudeUsageProvider.ProviderId);
+        ShowCodex.IsChecked = !preferences.HiddenProviders.Contains(CodexUsageProvider.ProviderId);
+        ShowClaude.IsChecked = !preferences.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId);
+        DarkTheme.IsChecked = preferences.DarkTheme;
+        _textSizePercent = preferences.TextSizePercent;
+        DecreaseTextSize.IsEnabled = _textSizePercent > UserPreferences.MinimumTextSize;
+        IncreaseTextSize.IsEnabled = _textSizePercent < UserPreferences.MaximumTextSize;
+        var size = $"{_textSizePercent}%";
+        if (TextSizeValue.Text != size)
+        {
+            TextSizeValue.Text = size;
+            UIElementAutomationPeer.CreatePeerForElement(TextSizeValue)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
     }
 
     public void PresentUpdateCheck(bool busy, string? status)
@@ -83,7 +101,8 @@ internal sealed partial class SettingsDialog : Window
 
     public void UpdateTheme(AppTheme theme, double? textScale = null)
     {
-        _textScale = textScale ?? AppTheme.TextScale;
+        _textScale = textScale ?? theme.TextScale;
+        DarkTheme.ToolTip = theme.HighContrast ? "Windows high contrast takes precedence." : null;
         _theme.Apply(theme, _textScale);
         if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
     }

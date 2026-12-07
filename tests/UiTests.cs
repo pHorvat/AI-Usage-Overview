@@ -59,7 +59,7 @@ internal static class UiTests
                 Check(strip.Location == StripPlacement.Place(primaryWork, strip.Width, 0.5),
                     "strip stays at top center after hide/show");
             }
-            using (var dialog = new PositionDialog(0.5, 1000, AppTheme.Current))
+            using (var dialog = new PositionDialog(0.5, 1000, AppTheme.Default))
             {
                 var slider = Field<TrackBar>(dialog, "_slider");
                 var previewed = 0d;
@@ -84,7 +84,7 @@ internal static class UiTests
             {
                 var stripWork = Screen.PrimaryScreen!.WorkingArea;
                 var stripAnchor = new Rectangle(stripWork.Left + stripWork.Width / 2 - 100, stripWork.Top, 200, 6);
-                stripCard.Present([RetryingCodex()], AppTheme.Current);
+                stripCard.Present([RetryingCodex()], AppTheme.Default);
                 stripCard.Open(() => stripAnchor, true, true); Pump(80);
                 Check(WpfText(stripCard.Card).Contains("check the Codex connection") &&
                     WpfText(stripCard.Card).Contains("account/rateLimits/read"),
@@ -102,7 +102,7 @@ internal static class UiTests
                 stripCard.Dismiss();
             }
             using var tray = new TrayHost();
-            tray.Update(TrayIconRenderer.Create([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Current, true), "Usage UI test");
+            tray.Update(TrayIconRenderer.Create([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Default, true), "Usage UI test");
             if (!skipShellRegistration) Check(tray.Registered, "native tray registered");
             var selected = 0; var context = 0;
             tray.Selected += () => selected++; tray.ContextRequested += () => context++;
@@ -118,11 +118,11 @@ internal static class UiTests
             var anchor = new Rectangle(work.Right - 180, work.Bottom - 30, 24, 24);
             var pointer = new Point(anchor.Left + 5, anchor.Top + 5);
             using var popup = new CardPopup(skipShellRegistration ? () => pointer : null);
-            popup.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Current);
+            popup.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Default);
             MovePointer(pointer);
             var foreground = GetForegroundWindow();
             popup.Open(() => anchor, false, false);
-            Check(AppTheme.Current.AnimationsEnabled == (popup.Opacity < 1), "popup opening follows Windows' animation setting");
+            Check(AppTheme.Default.AnimationsEnabled == (popup.Opacity < 1), "popup opening follows Windows' animation setting");
             Pump(80);
             Check(popup.IsVisible && !popup.Interactive && GetForegroundWindow() == foreground, "hover preview does not take focus");
             Check(work.Contains(popup.Bounds), "popup remains in work area");
@@ -170,34 +170,15 @@ internal static class UiTests
             popup.MaxHeight = 400;
             foreach (var textScale in new[] { 1f, 2f, 2.25f })
             {
-                popup.Present([RetryingCodex()], AppTheme.Current, textScale);
+                popup.Present([RetryingCodex()], AppTheme.Default, textScale);
                 popup.Open(() => anchor, false, true); Pump(80);
-                popup.Present([RetryingCodex()], AppTheme.Current, textScale);
+                popup.Present([RetryingCodex()], AppTheme.Default, textScale);
                 Check(popup.Card.UsageBody.ComputedHorizontalScrollBarVisibility == System.Windows.Visibility.Collapsed &&
                     popup.ActualWidth <= 420 && popup.ActualHeight <= 400 && popup.Card.CloseButton.IsVisible && popup.Card.MoveButton.IsVisible,
                     $"popup fits the constrained work area with reachable actions at {textScale:P0} text scaling");
                 popup.Dismiss();
             }
             popup.Dismiss();
-            using (var updateDialog = new UpdateProgressDialog(new Version(1, 2, 6, 1), AppTheme.Current))
-            {
-                var cancellations = 0;
-                updateDialog.CancelRequested += () => cancellations++;
-                updateDialog.Show(); Pump(30);
-                Check(updateDialog.Text == "Updating to v1.2.6.1", "update dialog shows the revision number");
-                updateDialog.SetProgress(55);
-                Check(Field<ProgressBar>(updateDialog, "_progress").Value == 55, "update dialog reports download progress");
-                Field<Button>(updateDialog, "_cancel").PerformClick();
-                Check(cancellations == 1, "update dialog allows cancelling the download");
-                updateDialog.Finish();
-                Check(!updateDialog.Visible, "update dialog closes after download completes");
-            }
-            using (var completedDialog = new UpdateProgressDialog(new Version(1, 2, 6), AppTheme.Current))
-            {
-                completedDialog.Show(); Pump(30);
-                completedDialog.Finish();
-                Check(!completedDialog.Visible, "completed update closes its progress dialog");
-            }
             using var login = new LoginDialog();
             login.SetFailure(); login.Show(); Pump(80);
             var loginButtons = login.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().ToArray();
@@ -216,7 +197,7 @@ internal static class UiTests
                 var selectedProvider = -1;
                 usage.ConnectRequested += index => selectedProvider = index;
                 var screen = Screen.PrimaryScreen!.WorkingArea;
-                usage.Present([codex, waiting], AppTheme.Current);
+                usage.Present([codex, waiting], AppTheme.Default);
                 usage.Open(() => new Rectangle(screen.Left + 120, screen.Top + 60, 16, 16), false, true);
                 var details = WpfText(usage.Card);
                 Check(details.Contains("Codex") && details.Contains("38%") && details.Contains("Waiting for Claude Code activity."),
@@ -234,18 +215,18 @@ internal static class UiTests
                 Check(usage.Card.SecondCard.HideTool.IsKeyboardFocused, "Tab reaches Hide after the provider setup action");
                 ClickWpf(usage.Card.SecondCard.ConnectTool);
                 Check(selectedProvider == 1, "dual setup action routes to Claude Code");
-                usage.Present([claude], AppTheme.Current);
+                usage.Present([claude], AppTheme.Default);
                 details = WpfText(usage.Card);
                 Check(details.Contains("Claude Code") && details.Contains("73%") && !details.Contains("Codex"),
                     "Claude-only card uses the single-tool layout");
-                usage.Present([], AppTheme.Current);
+                usage.Present([], AppTheme.Default);
                 Check(WpfChildren(usage.Card).OfType<WpfButton>().Count(button =>
                     button.IsVisible && button.Content is string text && text.StartsWith("Set up ")) == 2,
                     "empty card offers setup for both tools");
                 var hidden = new HashSet<string> { CodexUsageProvider.ProviderId, ClaudeUsageProvider.ProviderId };
                 using var allHidden = new CardPopup(hiddenProviders: hidden);
                 usage.Dismiss();
-                allHidden.Present([], AppTheme.Current);
+                allHidden.Present([], AppTheme.Default);
                 allHidden.Open(() => new Rectangle(screen.Left + 120, screen.Top + 60, 16, 16), false, true);
                 Check(WpfText(allHidden.Card).Contains("Show a tool in Settings") &&
                     !WpfChildren(allHidden.Card).OfType<WpfButton>().Any(button =>
@@ -392,10 +373,21 @@ internal static class UiTests
             check(settings.IsVisible && !popup.IsVisible && showClaude.IsChecked == false &&
                 settings.ConnectCodex.IsVisible && Equals(settings.ConnectCodex.Content, "Connect ChatGPT…"),
                 "the popup opens Settings with the current tool visibility and tray actions");
-            settings.UpdateTheme(AppTheme.Current, 1);
+            settings.UpdateTheme(AppTheme.Default, 1);
             Pump(40);
             check(settings.SettingsBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
                 "Settings fits at standard text size on this display");
+            ClickOption(settings.DarkTheme);
+            ClickWpf(settings.IncreaseTextSize);
+            saved.Load();
+            var selectedTheme = Field<AppTheme>(context, "_theme");
+            check(saved.DarkTheme && saved.TextSizePercent == 125 && (selectedTheme.Dark || selectedTheme.HighContrast) &&
+                selectedTheme.TextScale == 1.25f && settings.TextSizeValue.Text == "125%" && settings.FontSize == 13 * 1.25,
+                "appearance controls apply the theme and text size immediately and save both choices");
+            ClickWpf(settings.DecreaseTextSize);
+            ClickOption(settings.DarkTheme);
+            check(settings.TextSizeValue.Text == "100%" && !settings.DecreaseTextSize.IsEnabled,
+                "the text size returns to its minimum and cannot decrease further");
             settings.HeaderClose.Focus();
             settings.HeaderClose.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Next));
             check(settings.CodexToggle.IsKeyboardFocused, "Tab moves from the Settings header to tool controls before the footer");
@@ -434,7 +426,8 @@ internal static class UiTests
                     if (declined) dismissOffer.Stop();
                 };
                 dismissOffer.Start();
-                updateResult.SetResult(new ReleaseUpdate(new Version(99, 0, 0), new Uri("https://example.invalid/update.exe"), new string('a', 64)));
+                updateResult.SetResult(new ReleaseUpdate(new Version(99, 0, 0),
+                    new Uri("https://github.com/pHorvat/AI-Usage-Overview/releases/tag/v99.0.0"), "AIUsageOverview-lite.exe"));
                 Until(() => settings.CheckUpdates.IsEnabled);
             }
             check(declined && settings.IsVisible && settings.UpdateStatus.Text == "Version 99.0.0 is available.",

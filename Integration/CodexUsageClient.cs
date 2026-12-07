@@ -17,8 +17,10 @@ internal sealed class ProcessTransport : IRpcTransport
     private int _disposed;
     public ProcessTransport()
     {
+        // Account usage is independent of the folder the tray app was launched from.
         _process = Process.Start(new ProcessStartInfo(CodexLocator.Find(), "app-server --listen stdio://")
         {
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false)

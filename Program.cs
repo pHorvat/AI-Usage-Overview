@@ -1,18 +1,21 @@
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 
 namespace AIUsageOverview;
 
 internal static class Program
 {
+    private const uint SEM_FAILCRITICALERRORS = 0x0001;
+
     [STAThread]
     private static int Main(string[] args)
     {
+        // Child processes inherit this mode, so startup failures can return without a modal Windows dialog.
+        SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        if (args is ["--apply-update", var executable, var staged, var pid, var sha256] && int.TryParse(pid, out var oldPid))
-            return ReleaseUpdater.Apply(executable, staged, oldPid, sha256);
         if (args is ["--render-previews", var directory])
         {
             try { PreviewRenderer.Render(directory); return 0; }
@@ -47,4 +50,10 @@ internal static class Program
         }
         finally { mutex.ReleaseMutex(); }
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetErrorMode();
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
 }

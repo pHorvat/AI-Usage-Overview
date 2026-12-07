@@ -50,7 +50,7 @@ internal static class PreviewRenderer
         using var menu = new ContextMenuStrip();
         var visibility = new ToolStripMenuItem("Show top indicator") { Checked = true };
         var ring = new ToolStripMenuItem("Tray usage ring");
-        var startup = new ToolStripMenuItem("Start with Windows");
+        var startup = new ToolStripMenuItem("Windows startup settings…");
         var refresh = new ToolStripMenuItem("Refresh now");
         var move = new ToolStripMenuItem("Move top indicator…");
         var connect = new ToolStripMenuItem("Connect ChatGPT…");
@@ -60,7 +60,7 @@ internal static class PreviewRenderer
         menu.Items.AddRange([visibility, ring, startup, refresh, move, connect, codex, claude, exit]);
         var version = $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}";
         var settings = new SettingsDialog(visibility, ring, startup, refresh, move, connect, codex, claude, exit, version);
-        settings.Present(new HashSet<string>());
+        var preferences = new UserPreferences();
         var diagnostics = new DiagnosticsDialog(version, ["2026-01-01 10:00:00 UTC  usage-refresh  TimeoutException  -2146233083"]);
         diagnostics.Present(scenarios["normal"][0], waiting);
         foreach (var (name, theme) in new[] { ("light", AppTheme.Light), ("dark", AppTheme.Night), ("contrast", AppTheme.Contrast) })
@@ -75,6 +75,9 @@ internal static class PreviewRenderer
                 card.Present(views, theme, now, textScale, compact);
                 Capture(card, (compact ? 302 : 380) * Math.Max(1, textScale * .85), scale, $"{prefix}-{scenario}.png");
             }
+            preferences.DarkTheme = theme.Dark;
+            preferences.TextSizePercent = (int)(textScale * 100);
+            settings.Present(preferences);
             settings.UpdateTheme(theme, textScale);
             Capture((FrameworkElement)settings.Content, 440 * Math.Max(1, textScale * .8), scale, $"{prefix}-settings.png");
             diagnostics.UpdateTheme(theme, textScale);

@@ -17,8 +17,8 @@ internal static class ConnectionDiagnostics
             report.AppendLine(recovery.Cause).AppendLine(recovery.Action);
         report.AppendLine().AppendLine("Claude Code").AppendLine(claude?.StatusText ?? "Claude Code is disabled in this app.");
         if (claudeCheck is not null) report.AppendLine(claudeCheck);
-        report.AppendLine().AppendLine("Recent connection events");
-        if (events.Count == 0) report.AppendLine("No recent connection events available.");
+        report.AppendLine().AppendLine("Recent events");
+        if (events.Count == 0) report.AppendLine("No recent events available.");
         else foreach (var entry in events) report.AppendLine(entry);
         return report.ToString().TrimEnd();
     }
@@ -44,11 +44,12 @@ internal static class ConnectionDiagnostics
                 if (parts.Length != 4 ||
                     !DateTimeOffset.TryParseExact(parts[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ||
                     parts[1] is not ("usage-refresh" or "login-start" or "connection-read" or "protocol-invalid" or
-                                     "process-stop" or "codex-shutdown" or "claude-setup" or "claude-disconnect") ||
+                                     "process-stop" or "codex-shutdown" or "claude-setup" or "claude-disconnect" or "startup-setting" or
+                                     "startup-settings-open" or "update-page-open") ||
                     !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var code)) continue;
                 var error = parts[2] is "ok" or "RpcFailure" or "TimeoutException" or "IOException" or "Win32Exception" or
                     "InvalidDataException" or "JsonException" or "UnauthorizedAccessException" or "InvalidOperationException" or
-                    "OperationCanceledException" or "ExternalException" ? parts[2] : "Error";
+                    "OperationCanceledException" or "ExternalException" or "SecurityException" ? parts[2] : "Error";
                 if (entries.Count == 12) entries.Dequeue();
                 var timestamp = time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 entries.Enqueue($"{timestamp} UTC  {parts[1]}  {error}  {code.ToString(CultureInfo.InvariantCulture)}");

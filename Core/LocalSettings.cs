@@ -1,4 +1,3 @@
-using Microsoft.Win32;
 using System.Text.Json.Nodes;
 
 namespace AIUsageOverview;
@@ -7,6 +6,10 @@ internal enum StripAlignment { Left, Center, Right }
 
 internal sealed class UserPreferences(string? path = null, string? legacyPath = null)
 {
+    public const int MinimumTextSize = 100;
+    public const int MaximumTextSize = 225;
+    public const int TextSizeStep = 25;
+
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIUsageOverview");
     public static string LegacyDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
     private readonly string _path = path ?? Path.Combine(DataDirectory, "settings.json");
@@ -15,6 +18,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     public bool RingEnabled { get; set; }
     public bool StripVisible { get; set; } = true;
     public double StripPosition { get; set; } = 0.5;
+    public bool DarkTheme { get; set; }
+    public int TextSizePercent { get; set; } = MinimumTextSize;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public HashSet<string>? EnabledProviders { get; set; }
     public HashSet<string> HiddenProviders { get; private set; } = new(StringComparer.Ordinal);
@@ -26,6 +31,10 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             _data = JsonNode.Parse(File.ReadAllText(import ? _legacyPath! : _path)) as JsonObject ?? new();
             RingEnabled = ReadBool("taskbarUsageRingEnabled", false);
             StripVisible = ReadBool("stripVisible", true);
+            DarkTheme = ReadBool("darkTheme", false);
+            TextSizePercent = _data["textSizePercent"] is JsonValue size && size.TryGetValue<int>(out var percent) &&
+                percent is >= MinimumTextSize and <= MaximumTextSize && percent % TextSizeStep == 0
+                ? percent : MinimumTextSize;
             var legacyAlignment = _data["stripAlignment"] is JsonValue value && value.TryGetValue<string>(out var name)
                 && Enum.TryParse<StripAlignment>(name, true, out var alignment) && Enum.IsDefined(alignment)
                 ? alignment : StripAlignment.Center;
@@ -56,6 +65,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             _data["taskbarUsageRingEnabled"] = RingEnabled;
             _data["stripVisible"] = StripVisible;
             _data["stripPosition"] = StripPosition;
+            _data["darkTheme"] = DarkTheme;
+            _data["textSizePercent"] = TextSizePercent;
             _data["lastUpdateCheckUtc"] = LastUpdateCheckUtc?.ToString("O");
             if (EnabledProviders is not null)
                 _data["enabledProviders"] = WriteProviders(EnabledProviders);
@@ -89,25 +100,4 @@ internal static class Diagnostics
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
-}
-internal static class StartupRegistration
-{
-    private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    public static bool IsEnabled()
-    {
-        try { using var key = Registry.CurrentUser.OpenSubKey(Key); return string.Equals(key?.GetValue("CodexUsageNotch") as string, Command, StringComparison.OrdinalIgnoreCase); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return false; }
-    }
-    public static bool TrySetEnabled(bool enabled)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(Key, true);
-            if (enabled) key.SetValue("CodexUsageNotch", Command); else key.DeleteValue("CodexUsageNotch", false);
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        { Diagnostics.Write("startup-setting", e); return false; }
-    }
-    private static string Command => $"\"{Application.ExecutablePath}\"";
 }

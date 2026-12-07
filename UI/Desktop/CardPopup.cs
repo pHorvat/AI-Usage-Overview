@@ -18,7 +18,7 @@ internal sealed class CardPopup : Window, IDisposable
     private bool _disposing;
     private long? _leftAt;
     private IReadOnlyList<ProviderView> _views = [];
-    private AppTheme _theme = AppTheme.Current;
+    private AppTheme _theme = AppTheme.Default;
     private double _textScale = 1;
     public UsagePanel Card { get; } = new();
     public bool Interactive { get; private set; }
@@ -117,7 +117,7 @@ internal sealed class CardPopup : Window, IDisposable
     {
         _views = views;
         _theme = theme;
-        _textScale = textScaleOverride ?? AppTheme.TextScale;
+        _textScale = textScaleOverride ?? theme.TextScale;
         PresentCard();
         if (IsVisible) Place();
     }
