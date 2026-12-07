@@ -32,6 +32,7 @@ internal static class TrayIconRenderer
         {
             var primary = view?.Primary;
             var trackColor = view is not null && primary is null ? theme.Muted : theme.Border;
+            trackColor = theme.TintForProvider(trackColor, view?.Accent, .28f);
             using var track = new Pen(trackColor, 3) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             var bounds = new Rectangle(2, 2, 28, 28);
             graphics.DrawArc(track, bounds, start, sweep);

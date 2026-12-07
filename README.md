@@ -49,11 +49,13 @@ The default setup edits the user-level Claude Code settings file. If a project o
 | Press Escape or click elsewhere | Close the card |
 | Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, open the Startup folder or Windows startup settings, or exit |
 
-The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and displays current readings in orange. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
+The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and has an orange starburst badge, card accents, and strip segment. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
 **Refresh now** requests a fresh Codex reading and reloads the latest local Claude report. The Claude reading is labeled **Last reported**. Repeating the same status-line data keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
 
 In **Settings → Display**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
+
+Use **Strip width** in the same section to set a preferred width from 120 to 420 px at 100% Windows scaling. The default is 210 px. The strip narrows automatically on smaller displays and keeps its position along the top edge. Use **Move top indicator** in **Settings → Display** to change that position.
 
 ![Codex-only card in light mode](Assets/usage-card-light.png)
 

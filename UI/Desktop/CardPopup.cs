@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Forms.Integration;
 using System.Windows.Input;
-using System.Windows.Media.Animation;
-using Brushes = System.Windows.Media.Brushes;
+using System.Windows.Shell;
+using Brush = System.Windows.Media.Brush;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WinFormsTimer = System.Windows.Forms.Timer;
 
@@ -27,7 +27,6 @@ internal sealed class CardPopup : Window, IDisposable
     public event Action? SettingsRequested;
     public event Action<int>? ConnectRequested;
     public event Action<int>? HideRequested;
-    public event Action? MoveRequested;
     public event Action? ReturnFocusRequested;
 
     public CardPopup(Func<System.Drawing.Point>? pointerPosition = null, IReadOnlySet<string>? hiddenProviders = null)
@@ -37,14 +36,20 @@ internal sealed class CardPopup : Window, IDisposable
         Title = "AI Usage Overview";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
-        SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
         Content = Card;
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 0,
+            ResizeBorderThickness = new Thickness(0),
+            GlassFrameThickness = new Thickness(0),
+            // WindowChrome passes this value to GDI as the corner ellipse's diameter.
+            CornerRadius = new CornerRadius(Card.Frame.CornerRadius.TopLeft * 2 + Card.Frame.BorderThickness.Left),
+            UseAeroCaptionButtons = false
+        });
         ElementHost.EnableModelessKeyboardInterop(this);
         Card.RefreshRequested += () => RefreshRequested?.Invoke();
         Card.SettingsRequested += () => SettingsRequested?.Invoke();
@@ -54,7 +59,6 @@ internal sealed class CardPopup : Window, IDisposable
             HideRequested?.Invoke(index);
             if (IsVisible) Card.SettingsButton.Focus();
         };
-        Card.MoveRequested += () => MoveRequested?.Invoke();
         Card.CloseRequested += CloseAndReturnFocus;
         PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -74,52 +78,54 @@ internal sealed class CardPopup : Window, IDisposable
         {
             if (IsVisible) Dispatcher.BeginInvoke(new Action(Place));
         };
-        SizeChanged += (_, _) => { if (IsVisible) Place(); };
         _watch.Tick += (_, _) => CheckPointer();
     }
 
     public void Open(Func<Rectangle> anchor, bool below, bool interactive)
     {
         var opening = !IsVisible;
+        var target = anchor();
         _anchor = anchor;
         _below = below;
         Interactive = interactive;
         _leftAt = null;
-        if (opening || Screen.FromRectangle(Bounds).DeviceName != Screen.FromRectangle(anchor()).DeviceName)
-            DesktopWindow.Move(this, anchor().Location);
+        if (Screen.FromRectangle(Bounds).DeviceName != Screen.FromRectangle(target).DeviceName)
+            DesktopWindow.Move(this, target.Location);
         DesktopWindow.SetPassive(this, !interactive);
         PresentCard();
         Place();
-        var animate = opening && _theme.AnimationsEnabled;
-        if (animate) Opacity = .38;
-        Show();
-        Place();
-        if (animate && IsVisible)
+        if (opening)
         {
-            var fade = new DoubleAnimation(1, TimeSpan.FromMilliseconds(140))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
-            fade.Completed += (_, _) => ResetOpacity();
-            BeginAnimation(OpacityProperty, fade);
+            ShowActivated = interactive;
+            Show();
         }
         if (interactive)
         {
             _watch.Stop();
-            TrayHost.SetForegroundWindow(DesktopWindow.Handle(this));
-            Activate();
+            if (!IsActive) Activate();
             Card.FocusFirstAction();
         }
         else _watch.Start();
     }
 
+    public void Open(Func<Rectangle> anchor, bool below, bool interactive, IReadOnlyList<ProviderView> views, AppTheme theme)
+    {
+        SetPresentation(views, theme, theme.TextScale);
+        Open(anchor, below, interactive);
+    }
+
     public void Present(IReadOnlyList<ProviderView> views, AppTheme theme, double? textScaleOverride = null)
+    {
+        SetPresentation(views, theme, textScaleOverride ?? theme.TextScale);
+        PresentCard();
+        if (IsVisible) Place();
+    }
+
+    private void SetPresentation(IReadOnlyList<ProviderView> views, AppTheme theme, double textScale)
     {
         _views = views;
         _theme = theme;
-        _textScale = textScaleOverride ?? theme.TextScale;
-        PresentCard();
-        if (IsVisible) Place();
+        _textScale = textScale;
     }
 
     private void PresentCard()
@@ -127,7 +133,13 @@ internal sealed class CardPopup : Window, IDisposable
         var offerCodex = _hiddenProviders?.Contains(CodexUsageProvider.ProviderId) != true;
         var offerClaude = _hiddenProviders?.Contains(ClaudeUsageProvider.ProviderId) != true;
         Card.Present(_views, _theme, DateTimeOffset.UtcNow, _textScale, compact: !Interactive, offerCodex, offerClaude);
-        if (Opacity < 1 && !_theme.AnimationsEnabled) ResetOpacity();
+        var frame = (Brush)Card.FindResource("Stroke");
+        if (Background != frame) Background = frame;
+    }
+
+    public void UpdateNextRefresh(DateTimeOffset now)
+    {
+        if (IsVisible && Card.UpdateNextRefresh(now)) Place();
     }
 
     private void Place()
@@ -137,18 +149,19 @@ internal sealed class CardPopup : Window, IDisposable
         var work = Screen.FromRectangle(anchor).WorkingArea;
         var top = _below ? Math.Clamp(anchor.Bottom, work.Top, work.Bottom - 1) : work.Top;
         var scale = DesktopWindow.Scale(this);
-        var width = Math.Min(MaxWidth, Math.Min((Interactive ? 380 : 302) * Math.Max(1, _textScale * .85), work.Width / scale));
+        var preferredWidth = Interactive ? UsagePanel.DetailsWidth : UsagePanel.PreviewWidth;
+        var width = Math.Min(MaxWidth, Math.Min(preferredWidth * Math.Max(1, _textScale * .85), work.Width / scale));
         var maxHeight = Math.Min(MaxHeight, (work.Bottom - top) / scale);
-        Width = width;
         Card.MaxHeight = maxHeight;
+        // Usage changes can invalidate child layout while the card still has its previous measured size.
+        Card.UpdateLayout();
         Card.Measure(new System.Windows.Size(width, maxHeight));
-        var height = IsVisible && ActualHeight > 0 ? ActualHeight : Card.DesiredSize.Height;
-        var size = new System.Drawing.Size((int)Math.Ceiling(width * scale), (int)Math.Ceiling(Math.Min(maxHeight, height) * scale));
+        var size = new System.Drawing.Size((int)Math.Ceiling(width * scale), (int)Math.Ceiling(Card.DesiredSize.Height * scale));
         var point = _below
             ? new System.Drawing.Point(Math.Clamp(anchor.Left + anchor.Width / 2 - size.Width / 2, work.Left,
                 Math.Max(work.Left, work.Right - size.Width)), top)
             : PopupPlacement.Place(anchor, size, work, (int)Math.Round(8 * scale));
-        DesktopWindow.Move(this, point);
+        DesktopWindow.SetBounds(this, new Rectangle(point, size));
     }
 
     private void CheckPointer()
@@ -173,18 +186,11 @@ internal sealed class CardPopup : Window, IDisposable
         ReturnFocusRequested?.Invoke();
     }
 
-    private void ResetOpacity()
-    {
-        BeginAnimation(OpacityProperty, null);
-        Opacity = 1;
-    }
-
     public void Dismiss()
     {
         _watch.Stop();
         Interactive = false;
         if (IsVisible) Hide();
-        ResetOpacity();
     }
 
     public void Dispose()

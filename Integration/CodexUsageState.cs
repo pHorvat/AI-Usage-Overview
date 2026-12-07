@@ -108,13 +108,18 @@ internal sealed class RefreshSchedule(TimeProvider? clock = null)
     private UsageSnapshot? _lastSnapshot;
     public DateTimeOffset Next { get; private set; } = DateTimeOffset.MinValue;
     public bool Due => _clock.GetUtcNow() >= Next;
-    public void Succeeded(UsageSnapshot snapshot)
+    public void Succeeded(UsageSnapshot snapshot, bool onDemand = false)
     {
         _failures = 0;
-        _unchanged = snapshot == _lastSnapshot ? Math.Min(_unchanged + 1, 4) : 0;
+        var now = _clock.GetUtcNow();
+        if (onDemand && Next > now)
+        {
+            Changed(snapshot);
+            return;
+        }
+        _unchanged = !onDemand && snapshot == _lastSnapshot ? Math.Min(_unchanged + 1, 4) : 0;
         _lastSnapshot = snapshot;
         int[] minutes = [1, 2, 5, 10, 15];
-        var now = _clock.GetUtcNow();
         Next = now.AddMinutes(minutes[_unchanged]);
         CapAtReset(snapshot, now);
     }

@@ -45,8 +45,8 @@ internal static class ConnectionDiagnostics
                     !DateTimeOffset.TryParseExact(parts[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ||
                     parts[1] is not ("usage-refresh" or "login-start" or "connection-read" or "protocol-invalid" or
                                      "process-stop" or "codex-shutdown" or "claude-setup" or "claude-disconnect" or "startup-setting" or
-                                     "startup-folder-open" or "startup-settings-open" or "update-page-open" or
-                                     "update-check" or "update-install" or "update-apply" or
+                                     "startup-folder-open" or "startup-settings-open" or "update-page-open" or "settings-directory" or "settings-write" or
+                                     "settings-replace" or "settings-cleanup" or "update-check" or "update-install" or "update-apply" or
                                      "update-restore" or "update-restart" or "update-cleanup" or "update-staging-cleanup" or "update-backup-cleanup") ||
                     !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var code)) continue;
                 var error = parts[2] is "ok" or "RpcFailure" or "TimeoutException" or "IOException" or "Win32Exception" or

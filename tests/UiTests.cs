@@ -42,8 +42,11 @@ internal static class UiTests
                 Check(strip.Position > 0.5 && dragged == 1, $"dragging moves and commits the strip position ({strip.Position:F3}, events {dragged})");
                 var selections = 0;
                 strip.Selected += () => selections++;
-                strip.BeginDrag(dragStart);
-                strip.EndDrag(true);
+                var mouseActivation = SendMessage(strip.Handle, 0x0021, strip.Handle, (IntPtr)0x02010001);
+                Check(mouseActivation == (IntPtr)3, "a strip click keeps the active window and delivers the mouse event");
+                var clickPoint = (IntPtr)((strip.Height / 2 << 16) | (strip.Width / 2));
+                SendMessage(strip.Handle, 0x0201, (IntPtr)1, clickPoint);
+                SendMessage(strip.Handle, 0x0202, IntPtr.Zero, clickPoint);
                 Check(selections == 1, "clicking the strip selects the usage card");
                 strip.Position = 0.5;
                 Check(GetForegroundWindow() == foregroundBeforeStrip, "strip startup does not take focus");
@@ -84,22 +87,58 @@ internal static class UiTests
             {
                 var stripWork = Screen.PrimaryScreen!.WorkingArea;
                 var stripAnchor = new Rectangle(stripWork.Left + stripWork.Width / 2 - 100, stripWork.Top, 200, 6);
+                var boundsAtShow = Rectangle.Empty;
+                stripCard.IsVisibleChanged += (_, _) => { if (stripCard.IsVisible) boundsAtShow = stripCard.Bounds; };
                 stripCard.Present([RetryingCodex()], AppTheme.Default);
-                stripCard.Open(() => stripAnchor, true, true); Pump(80);
+                stripCard.Open(() => stripAnchor, true, true);
+                Pump(80);
+                Check(!stripCard.AllowsTransparency && stripCard.Opacity == 1 && boundsAtShow == stripCard.Bounds,
+                    "the top card first appears opaque at its final position and size");
+                Check(HasRoundedCorners(stripCard), "the opaque top card's corner cutout matches its border");
                 Check(WpfText(stripCard.Card).Contains("check the Codex connection") &&
                     WpfText(stripCard.Card).Contains("account/rateLimits/read"),
                     "interrupted card explains the next step and request");
-                var move = stripCard.Card.MoveButton;
-                Check(stripCard.Interactive && move.IsVisible && stripCard.Card.RefreshButton.IsVisible,
-                    "clicked strip card shows Move top indicator and Refresh");
+                Check(stripCard.Interactive && stripCard.Card.SettingsButton.IsVisible && stripCard.Card.RefreshButton.IsVisible &&
+                    WpfChildren(stripCard.Card).OfType<WpfButton>().All(button => !Equals(button.Content, "Move top indicator")),
+                    "clicked strip card offers Settings and Refresh without a position action");
                 Check(stripCard.Bounds.Top == stripAnchor.Bottom, "the preview and card open just below the top strip");
                 Check(stripCard.Card.UsageBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
                     "clicked top indicator card has no scrollbars");
-                var requested = 0;
-                stripCard.MoveRequested += () => requested++;
-                ClickWpf(move);
-                Check(requested == 1, "strip card Move button requests position controls");
                 stripCard.Dismiss();
+
+                var visibilityChanges = 0;
+                stripCard.IsVisibleChanged += (_, _) => visibilityChanges++;
+                stripCard.Open(() => stripAnchor, true, false);
+                var previewHasRoundedCorners = HasRoundedCorners(stripCard);
+                var previewBounds = stripCard.Bounds;
+                stripCard.Open(() => stripAnchor, true, true);
+                stripCard.Open(() => stripAnchor, true, true);
+                Check(visibilityChanges == 1 && stripCard.IsVisible && stripCard.Interactive && stripCard.Bounds.Width > previewBounds.Width &&
+                    stripCard.Bounds.Top == stripAnchor.Bottom,
+                    "clicking from the preview and clicking again keep one card open below the strip");
+                Check(previewHasRoundedCorners && HasRoundedCorners(stripCard), "the window corners stay rounded when the preview expands");
+                stripCard.Dismiss();
+            }
+            using (var startupCard = new CardPopup())
+            {
+                var workArea = Screen.PrimaryScreen!.WorkingArea;
+                var startupAnchor = new Rectangle(workArea.Left + workArea.Width / 2 - 100, workArea.Top, 200, 8);
+                var now = DateTimeOffset.UtcNow;
+                startupCard.Present([CodexUsageProvider.ToView(UsageState.Initial, now)], AppTheme.Night);
+                startupCard.Open(() => startupAnchor, true, true);
+                Pump(60);
+                var connectingHeight = startupCard.Bounds.Height;
+                startupCard.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, now)], AppTheme.Night);
+                Pump(80);
+                Check(startupCard.IsVisible && startupCard.Bounds.Height > connectingHeight &&
+                    startupCard.Card.UsageBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
+                    $"the startup card grows to fit the first usage reading ({connectingHeight} → {startupCard.Bounds.Height})");
+                startupCard.MaxHeight = 120;
+                startupCard.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, now)], AppTheme.Night);
+                Pump(60);
+                Check(startupCard.Bounds.Height <= Math.Ceiling(120 * DesktopWindow.Scale(startupCard)) &&
+                    startupCard.Card.UsageBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Visible,
+                    "the card can still scroll when there isn't room to grow");
             }
             using var tray = new TrayHost();
             tray.Update(TrayIconRenderer.Create([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Default, true), "Usage UI test");
@@ -118,34 +157,36 @@ internal static class UiTests
             var anchor = new Rectangle(work.Right - 180, work.Bottom - 30, 24, 24);
             var pointer = new Point(anchor.Left + 5, anchor.Top + 5);
             using var popup = new CardPopup(skipShellRegistration ? () => pointer : null);
-            popup.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, DateTimeOffset.UtcNow)], AppTheme.Default);
+            var previewNow = DateTimeOffset.UtcNow;
+            var scheduledRefresh = previewNow.AddMinutes(5);
+            popup.Present([CodexUsageProvider.ToView(PreviewRenderer.Sample, previewNow) with { NextRefreshAt = scheduledRefresh }], AppTheme.Default);
             MovePointer(pointer);
             var foreground = GetForegroundWindow();
             popup.Open(() => anchor, false, false);
-            Check(AppTheme.Default.AnimationsEnabled == (popup.Opacity < 1), "popup opening follows Windows' animation setting");
             Pump(80);
             Check(popup.IsVisible && !popup.Interactive && GetForegroundWindow() == foreground, "hover preview does not take focus");
             Check(work.Contains(popup.Bounds), "popup remains in work area");
+            var freshness = popup.Card.FirstCard.FreshnessText;
+            var nextRefresh = popup.Card.FirstCard.NextRefreshText;
+            Check(freshness.IsVisible && freshness.FontSize < popup.Card.FirstCard.PrimaryReset.FontSize &&
+                nextRefresh.IsVisible && nextRefresh.Text == $"Next update at {scheduledRefresh.ToLocalTime():t}" &&
+                nextRefresh.TranslatePoint(new System.Windows.Point(), popup.Card).X > freshness.TranslatePoint(new System.Windows.Point(), popup.Card).X,
+                "the hover preview shows smaller freshness text and the scheduled update time on its right");
+            popup.UpdateNextRefresh(scheduledRefresh.AddMinutes(-1));
+            Check(!nextRefresh.IsVisible && freshness.IsVisible, "the next update time disappears when one minute remains");
             var previewWidth = popup.Width;
             MovePointer(new Point(popup.Bounds.Left + 20, popup.Bounds.Top + 20)); Pump(500);
             Check(popup.IsVisible, "pointer can cross from icon into card");
-            Check(popup.Opacity == 1, "the opening animation settles at full opacity");
             MovePointer(new Point(work.Left + 10, work.Top + 40)); Pump(200);
             Check(popup.IsVisible, "leave grace period");
             Until(() => !popup.IsVisible); Check(!popup.IsVisible, "preview dismisses after leaving");
-            Check(popup.Opacity == 1, "dismissing the preview restores full opacity for reopening");
             popup.Open(() => anchor, false, true); Pump(80);
             Check(popup.IsVisible && popup.Interactive && popup.IsKeyboardFocusWithin, "click opens keyboard-accessible card");
             Check(popup.Width > previewWidth, "the clicked card is wider than its hover preview");
             var buttons = WpfChildren(popup.Card).OfType<WpfButton>().Where(button => button.IsVisible).ToArray();
-            Check(buttons.Length == 4 && buttons.All(x => x.Focusable && x.IsTabStop), "actions are keyboard accessible");
+            Check(buttons.Length == 3 && buttons.All(x => x.Focusable && x.IsTabStop), "actions are keyboard accessible");
             var refreshed = 0; popup.RefreshRequested += () => refreshed++;
             ClickWpf(popup.Card.RefreshButton); Check(refreshed == 1, "refresh action routes once");
-            var moved = 0; popup.MoveRequested += () => moved++;
-            var moveButton = popup.Card.MoveButton;
-            Check(moveButton.TranslatePoint(new System.Windows.Point(), popup.Card).Y >
-                popup.Card.RefreshButton.TranslatePoint(new System.Windows.Point(), popup.Card).Y, "move action sits below refresh");
-            ClickWpf(moveButton); Check(moved == 1, "move action routes once");
             // Post to the focused control's message queue so WinForms runs key preprocessing.
             // SendKeys can target the invoking terminal when the desktop focus changes mid-test.
             PostMessage(DesktopWindow.Handle(popup), 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
@@ -155,7 +196,7 @@ internal static class UiTests
             var returnFocus = 0;
             popup.ReturnFocusRequested += () => returnFocus++;
             ClickWpf(popup.Card.CloseButton);
-            Check(!popup.IsVisible && popup.Opacity == 1 && returnFocus == 1, "header Close dismisses during opening and returns focus");
+            Check(!popup.IsVisible && returnFocus == 1, "header Close dismisses the card and returns focus");
             popup.Open(() => anchor, false, true); Pump(80);
             using var outside = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(work.Left + 30, work.Top + 40), Size = new Size(100, 80) };
             outside.Show(); outside.Activate(); Pump(80);
@@ -174,7 +215,7 @@ internal static class UiTests
                 popup.Open(() => anchor, false, true); Pump(80);
                 popup.Present([RetryingCodex()], AppTheme.Default, textScale);
                 Check(popup.Card.UsageBody.ComputedHorizontalScrollBarVisibility == System.Windows.Visibility.Collapsed &&
-                    popup.ActualWidth <= 420 && popup.ActualHeight <= 400 && popup.Card.CloseButton.IsVisible && popup.Card.MoveButton.IsVisible,
+                    popup.ActualWidth <= 420 && popup.ActualHeight <= 400 && popup.Card.CloseButton.IsVisible && popup.Card.SettingsButton.IsVisible,
                     $"popup fits the constrained work area with reachable actions at {textScale:P0} text scaling");
                 popup.Dismiss();
             }
@@ -193,15 +234,20 @@ internal static class UiTests
                 var codex = CodexUsageProvider.ToView(PreviewRenderer.Sample, now);
                 var claude = PreviewRenderer.ClaudeSample(now);
                 var waiting = new ProviderView("Claude Code", ProviderStatus.Waiting, "Waiting for Claude Code activity.", [],
-                    "five_hour", ConnectLabel: "Set up Claude Code", CanConnect: true);
+                    "five_hour", ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
                 var selectedProvider = -1;
                 usage.ConnectRequested += index => selectedProvider = index;
                 var screen = Screen.PrimaryScreen!.WorkingArea;
                 usage.Present([codex, waiting], AppTheme.Default);
                 usage.Open(() => new Rectangle(screen.Left + 120, screen.Top + 60, 16, 16), false, true);
                 var details = WpfText(usage.Card);
-                Check(details.Contains("Codex") && details.Contains("38%") && details.Contains("Waiting for Claude Code activity."),
-                    "dual card keeps Codex available while Claude waits");
+                Check(details.Contains("Codex") && details.Contains("38% left") && details.Contains("Updated just now") &&
+                    details.Contains("Waiting for Claude Code activity."), "dual card keeps Codex usage and freshness available while Claude waits");
+                var claudeIcon = usage.Card.SecondCard.ProviderIcon.Data;
+                var claudeBrush = DesktopTheme.Brush(AppTheme.Default.ProviderAccent(UsageAccent.Orange));
+                Check(claudeIcon == usage.Card.FindResource("ClaudeIcon") && usage.Card.FirstCard.ProviderIcon.Data == usage.Card.FindResource("TerminalIcon") &&
+                    usage.Card.SecondCard.ProviderIcon.Stroke is System.Windows.Media.SolidColorBrush { Color: var waitingColor } && waitingColor == claudeBrush.Color,
+                    "Claude Code shows its own orange badge before the first usage reading");
                 Check(AutomationProperties.GetName(WpfChildren(usage.Card).OfType<WpfButton>()
                         .Single(button => button.IsVisible && Equals(button.Content, "Hide"))) == "Hide Claude Code",
                     "the waiting provider offers Hide while the connected provider does not");
@@ -217,8 +263,10 @@ internal static class UiTests
                 Check(selectedProvider == 1, "dual setup action routes to Claude Code");
                 usage.Present([claude], AppTheme.Default);
                 details = WpfText(usage.Card);
-                Check(details.Contains("Claude Code") && details.Contains("73%") && !details.Contains("Codex"),
-                    "Claude-only card uses the single-tool layout");
+                Check(details.Contains("Claude Code") && details.Contains("73%") && !details.Contains("Codex") &&
+                    usage.Card.FirstCard.ProviderIcon.Data == claudeIcon &&
+                    usage.Card.ActivityGlyph.Stroke is System.Windows.Media.SolidColorBrush { Color: var headerColor } && headerColor == claudeBrush.Color,
+                    "Claude-only card applies its badge and accent when taking the first slot");
                 usage.Present([], AppTheme.Default);
                 Check(WpfChildren(usage.Card).OfType<WpfButton>().Count(button =>
                     button.IsVisible && button.Content is string text && text.StartsWith("Set up ")) == 2,
@@ -250,18 +298,20 @@ internal static class UiTests
                 split.Show();
                 Pump(60);
                 using var stripPixels = new Bitmap(split.Width, split.Height);
-                split.DrawToBitmap(stripPixels, split.ClientRectangle);
+                using var stripGraphics = Graphics.FromImage(stripPixels);
+                StripRenderer.Draw(stripGraphics, split.ClientSize, split.DeviceDpi / 96f, [fullCodex, fullClaude], theme, 0);
                 Check(stripPixels.GetPixel(stripPixels.Width / 4, stripPixels.Height / 2).ToArgb() == theme.Accent(100).ToArgb() &&
                     stripPixels.GetPixel(stripPixels.Width * 3 / 4, stripPixels.Height / 2).ToArgb() == orange.ToArgb(),
                     "dual top strip uses the Codex allowance color and Claude Code orange");
                 var middle = split.Height / 2;
                 var codexColor = theme.Accent(codex.Primary!.Remaining).ToArgb();
                 split.Present([codex, waiting], theme);
-                split.DrawToBitmap(stripPixels, split.ClientRectangle);
-                Check(stripPixels.GetPixel(middle, middle).ToArgb() == codexColor,
-                    "a partial reading begins at the left edge of its top-strip segment");
+                StripRenderer.Draw(stripGraphics, split.ClientSize, split.DeviceDpi / 96f, [codex, waiting], theme, 0);
+                var waitingTrack = stripPixels.GetPixel(stripPixels.Width * 3 / 4, middle);
+                Check(stripPixels.GetPixel(middle, middle).ToArgb() == codexColor && waitingTrack.R > waitingTrack.B &&
+                    waitingTrack.ToArgb() != orange.ToArgb(), "Claude Code has a warm empty track while the Codex reading keeps its color");
                 split.Present([codex], theme);
-                split.DrawToBitmap(stripPixels, split.ClientRectangle);
+                StripRenderer.Draw(stripGraphics, split.ClientSize, split.DeviceDpi / 96f, [codex], theme, 0);
                 Check(stripPixels.GetPixel(middle, middle).ToArgb() == codexColor,
                     "a single-provider reading begins at the left edge of the top strip");
             }
@@ -277,7 +327,11 @@ internal static class UiTests
             { if (!condition) throw new Exception(message); count++; Console.WriteLine("PASS " + message); }
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
-        finally { Cursor.Position = savedPointer; }
+        finally
+        {
+            Cursor.Position = savedPointer;
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown();
+        }
     }
 
     private static ProviderView RetryingCodex()
@@ -300,6 +354,30 @@ internal static class UiTests
     }
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(target)!;
+    private static bool HasRoundedCorners(CardPopup popup)
+    {
+        var window = DesktopWindow.Handle(popup);
+        var size = popup.Bounds.Size;
+        using var graphics = Graphics.FromHwnd(window);
+        using var region = new Region(new Rectangle(Point.Empty, size));
+        var handle = region.GetHrgn(graphics);
+        try
+        {
+            if (GetWindowRgn(window, handle) <= 1) return false;
+            var frame = popup.Card.Frame;
+            var radius = (frame.CornerRadius.TopLeft + frame.BorderThickness.Left / 2) * DesktopWindow.Scale(popup);
+            // Sample inside the curve so the comparison allows for pixel rounding at the window edge.
+            var row = (int)Math.Round(radius / 4);
+            var verticalOffset = radius - row - .5;
+            var expectedInset = radius - Math.Sqrt(radius * radius - verticalOffset * verticalOffset);
+            int InsetAtRow(int y) => Enumerable.Range(0, size.Width / 2).FirstOrDefault(x => PtInRegion(handle, x, y), size.Width);
+            return Math.Abs(InsetAtRow(row) - expectedInset) <= 2 &&
+                Math.Abs(InsetAtRow(size.Height - 1 - row) - expectedInset) <= 2 &&
+                !PtInRegion(handle, 0, 0) && !PtInRegion(handle, size.Width - 1, size.Height - 1) &&
+                PtInRegion(handle, size.Width / 2, 0) && PtInRegion(handle, size.Width / 2, size.Height - 1);
+        }
+        finally { region.ReleaseHrgn(handle); }
+    }
     private static bool IsAbove(IntPtr higher, IntPtr lower)
     {
         for (var window = GetWindow(higher, 2); window != IntPtr.Zero; window = GetWindow(window, 2))
@@ -349,6 +427,16 @@ internal static class UiTests
                 "tray menu displays the installed version");
             Until(() => State().Status == ConnectionStatus.Ready && provider.View(DateTimeOffset.UtcNow).CanRefresh);
             var next = Field<RefreshSchedule>(provider, "_schedule").Next;
+            check(provider.View(DateTimeOffset.UtcNow).NextRefreshAt == next, "Codex exposes its scheduled allowance refresh time to the card");
+            var refresh = Field<ToolStripMenuItem>(context, "_refresh");
+            var reads = initial.Methods.Count(method => method == "account/rateLimits/read");
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                refresh.PerformClick();
+                Until(() => initial.Methods.Count(method => method == "account/rateLimits/read") >= reads + attempt &&
+                    provider.View(DateTimeOffset.UtcNow).CanRefresh);
+            }
+            check(provider.View(DateTimeOffset.UtcNow).NextRefreshAt == next, "repeated Refresh now requests keep the displayed automatic deadline");
             initial.Push("{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":80}}}}");
             Until(() => State().Snapshot?.Primary?.Remaining == 20);
             check(Field<RefreshSchedule>(provider, "_schedule").Next == next, "usage notification preserves the periodic full-read deadline");
@@ -367,6 +455,7 @@ internal static class UiTests
             check(!WpfText(popup.Card).Contains("Claude Code") && context.FindProvider(ClaudeUsageProvider.ProviderId) is not null &&
                 saved.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId) && File.Exists(claude.ScriptPath) && File.Exists(claude.SettingsPath),
                 "Hide persists and removes the waiting provider from the card while preserving its setup");
+            var trayCardBounds = popup.Bounds;
             ClickWpf(popup.Card.SettingsButton);
             var settings = Field<SettingsDialog>(context, "_settingsDialog");
             var showClaude = settings.ShowClaude;
@@ -375,6 +464,13 @@ internal static class UiTests
                 "the popup opens Settings with the current tool visibility and tray actions");
             settings.UpdateTheme(AppTheme.Default, 1);
             Pump(40);
+            var settingsBounds = DesktopWindow.Bounds(settings);
+            var settingsWork = Screen.FromRectangle(trayCardBounds).WorkingArea;
+            var settingsTop = settingsWork.Top + (int)Math.Round(8 * DesktopWindow.Scale(settings));
+            var settingsLeft = Math.Clamp(trayCardBounds.Left + (trayCardBounds.Width - settingsBounds.Width) / 2,
+                settingsWork.Left, settingsWork.Right - settingsBounds.Width);
+            check(settingsBounds.Top == settingsTop && settingsBounds.Left == settingsLeft && settingsWork.Contains(settingsBounds),
+                "Settings opens near the top of the usage card's monitor and stays inside its work area");
             check(settings.SettingsBody.ComputedVerticalScrollBarVisibility == System.Windows.Visibility.Collapsed,
                 "Settings fits at standard text size on this display");
             ClickOption(settings.DarkTheme);
@@ -444,6 +540,14 @@ internal static class UiTests
             check(ring.IsChecked == false && !preferences.RingEnabled, "tray changes update the open Settings dialog");
             var visibility = settings.StripVisible;
             var strip = Field<StripForm>(context, "_strip");
+            var oldPosition = strip.Position;
+            ClickWpf(settings.IncreaseStripWidth);
+            saved.Load();
+            var expectedWidth = StripPlacement.SizeFor(work.Width, 240, strip.DeviceDpi).Width;
+            check(saved.StripWidth == 240 && settings.StripWidthValue.Text == "240 px" && strip.Width == expectedWidth &&
+                strip.Position == oldPosition && strip.Location == StripPlacement.Place(work, expectedWidth, oldPosition),
+                "strip width updates immediately, preserves placement, and saves the choice");
+            ClickWpf(settings.DecreaseStripWidth);
             ClickOption(visibility);
             check(visibility.IsChecked == false && !strip.Visible, "Settings hides the same top indicator as the tray menu");
             ClickOption(visibility);
@@ -483,6 +587,25 @@ internal static class UiTests
             SendMessage(tray.Handle, TrayHost.Callback, IntPtr.Zero, (IntPtr)((1 << 16) | 0x400));
             check(WpfText(popup.Card).Contains("Claude Code"), "showing a hidden provider restores its card");
             popup.Dismiss();
+            var capturedAtOpen = true;
+            void RecordCapture(object sender, System.Windows.DependencyPropertyChangedEventArgs args)
+            {
+                if (popup.IsVisible) capturedAtOpen = strip.Capture;
+            }
+            popup.IsVisibleChanged += RecordCapture;
+            var clickPoint = (IntPtr)((strip.Height / 2 << 16) | (strip.Width / 2));
+            SendMessage(strip.Handle, 0x0201, (IntPtr)1, clickPoint);
+            SendMessage(strip.Handle, 0x0202, IntPtr.Zero, clickPoint);
+            var openedAfterMouseUp = !popup.IsVisible;
+            Until(() => popup.IsVisible);
+            popup.IsVisibleChanged -= RecordCapture;
+            check(openedAfterMouseUp && !capturedAtOpen && popup.Interactive && popup.Bounds.Top == strip.Bottom,
+                "the app opens the card below the strip after releasing mouse capture");
+            ClickWpf(popup.Card.SettingsButton);
+            var stripSettings = Field<SettingsDialog>(context, "_settingsDialog");
+            check(stripSettings.IsVisible && DesktopWindow.Bounds(stripSettings).Top == strip.Bottom && !popup.IsVisible,
+                "Settings opens just below the top indicator when reached from the strip");
+            stripSettings.Close();
             initial.ReadErrorsRemaining = 1;
             Field<ToolStripMenuItem>(context, "_refresh").PerformClick();
             Until(() => State().Status == ConnectionStatus.Retrying);
@@ -532,11 +655,14 @@ internal static class UiTests
     private static string WpfText(UsagePanel panel)
     {
         panel.UpdateLayout();
-        return string.Join(" ", WpfChildren(panel).OfType<WpfTextBlock>().Where(text => text.IsVisible).Select(text => text.Text));
+        return string.Join(" ", WpfChildren(panel).OfType<WpfTextBlock>().Where(text => text.IsVisible)
+            .Select(text => new System.Windows.Documents.TextRange(text.ContentStart, text.ContentEnd).Text));
     }
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")] private static extern int GetWindowRgn(IntPtr window, IntPtr region);
+    [DllImport("gdi32.dll")] private static extern bool PtInRegion(IntPtr region, int x, int y);
     [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);

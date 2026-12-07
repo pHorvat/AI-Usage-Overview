@@ -11,7 +11,8 @@ internal sealed record ProviderView(
     string Name, ProviderStatus Status, string StatusText, IReadOnlyList<AllowanceWindow> Windows,
     string HeadlineId, bool Stale = false, ProviderRecovery? Recovery = null,
     string? ConnectLabel = null, bool CanConnect = false, bool CanRefresh = true,
-    DateTimeOffset? ObservedAt = null, UsageAccent Accent = UsageAccent.Allowance)
+    DateTimeOffset? ObservedAt = null, UsageAccent Accent = UsageAccent.Allowance,
+    DateTimeOffset? NextRefreshAt = null)
 {
     public UsageWindow? Primary => Windows.FirstOrDefault(window => window.Id == HeadlineId)?.Reading;
     public IEnumerable<UsageWindow> Details => Windows.Where(window => window.Id != HeadlineId).Select(window => window.Reading);

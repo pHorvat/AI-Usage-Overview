@@ -31,18 +31,24 @@ internal sealed class DesktopTheme(FrameworkElement element)
             resources["Accent"] = Brush(theme.Accent(100));
             resources["AccentInk"] = Brush(theme.HighContrast ? System.Drawing.SystemColors.HighlightText
                 : theme.Dark ? System.Drawing.Color.FromArgb(21, 25, 31) : System.Drawing.Color.White);
+            resources["ProviderBadgeFill"] = Brush(theme.HighContrast ? theme.Surface : theme.Dark
+                ? System.Drawing.Color.FromArgb(33, 58, 55) : System.Drawing.Color.FromArgb(229, 244, 241));
+            resources["ProviderBadgeStroke"] = Brush(theme.HighContrast ? theme.Foreground : theme.Dark
+                ? System.Drawing.Color.FromArgb(51, 86, 79) : System.Drawing.Color.FromArgb(174, 211, 203));
             resources["InteractiveRadius"] = new CornerRadius(theme.HighContrast ? 0 : 7);
         }
         if (_textScale != textScale)
         {
             _textScale = textScale;
+            resources["FreshnessTextSize"] = 10 * textScale;
             resources["SmallText"] = 11 * textScale;
             resources["BodyText"] = 13 * textScale;
-            resources["LabelText"] = 14 * textScale;
-            resources["TitleText"] = 18 * textScale;
+            resources["LabelText"] = 13 * textScale;
+            resources["TitleText"] = 16 * textScale;
+            resources["PopupTitleText"] = 14 * textScale;
             resources["DetailValue"] = 18 * textScale;
-            resources["HeroValue"] = 46 * textScale;
-            resources["PreviewValue"] = 42 * textScale;
+            resources["HeroValue"] = 37 * textScale;
+            resources["PreviewValue"] = 31 * textScale;
         }
     }
 

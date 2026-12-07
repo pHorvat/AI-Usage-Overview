@@ -1,13 +1,17 @@
 using System.Runtime.InteropServices;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace AIUsageOverview;
 
 internal sealed class StripForm : Form
 {
+    private const int WmMouseActivate = 0x0021;
+    private const int MaNoActivate = 3;
     private readonly System.Windows.Forms.Timer _hover = new() { Interval = 850 };
     private readonly System.Windows.Forms.Timer _highlight = new() { Interval = 16 };
     private double _position = 0.5;
+    private int _logicalWidth = UserPreferences.DefaultStripWidth;
     private Point? _dragStart;
     private int _dragLeft;
     private bool _dragging;
@@ -17,6 +21,7 @@ internal sealed class StripForm : Form
     private long _highlightStartedAt;
     private IReadOnlyList<ProviderView> _views = [];
     private AppTheme _theme = AppTheme.Default;
+    private bool _layered = true;
     public event Action? HoverRequested;
     public event Action? Selected;
     public event Action? DragStarted;
@@ -26,9 +31,28 @@ internal sealed class StripForm : Form
         get => _position;
         set { _position = Math.Clamp(value, 0, 1); Reposition(); }
     }
+    public int LogicalWidth
+    {
+        get => _logicalWidth;
+        set
+        {
+            var width = Math.Clamp(value, UserPreferences.MinimumStripWidth, UserPreferences.MaximumStripWidth);
+            if (width == _logicalWidth) return;
+            _logicalWidth = width;
+            Reposition();
+        }
+    }
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
-    { get { var p = base.CreateParams; p.ExStyle |= 0x80 | 0x08000000; return p; } }
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ExStyle |= 0x80 | 0x08000000;
+            if (_layered) parameters.ExStyle |= StripWindowLayer.ExtendedStyle;
+            return parameters;
+        }
+    }
     public StripForm()
     {
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
@@ -44,7 +68,7 @@ internal sealed class StripForm : Form
         MouseLeave += (_, _) => { _hover.Stop(); Highlight(false); };
         VisibleChanged += (_, _) =>
         {
-            if (Visible) return;
+            if (Visible) { RedrawStrip(); return; }
             _hover.Stop();
             _highlight.Stop();
             _highlightOpacity = 0;
@@ -54,7 +78,7 @@ internal sealed class StripForm : Form
             var progress = Math.Min(1, (Environment.TickCount64 - _highlightStartedAt) / 120.0);
             _highlightOpacity = _highlightStart + (_highlightTarget - _highlightStart) * progress;
             if (progress >= 1) _highlight.Stop();
-            Invalidate();
+            RedrawStrip();
         };
         MouseDown += (_, e) =>
         {
@@ -67,7 +91,6 @@ internal sealed class StripForm : Form
             if (e.Button == MouseButtons.Left) EndDrag(true);
         };
         MouseCaptureChanged += (_, _) => EndDrag(false);
-        DpiChanged += (_, _) => Reposition();
         Shown += (_, _) => { Reposition(); RestoreTopMost(); };
         Reposition();
     }
@@ -100,14 +123,34 @@ internal sealed class StripForm : Form
     {
         _views = views; _theme = theme;
         AccessibleDescription = description ?? UsageTooltip.Format(views, DateTimeOffset.UtcNow);
-        Invalidate();
+        RedrawStrip();
     }
     public void Reposition()
     {
         var screen = Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position);
-        var scale = DeviceDpi / 96f;
-        Size = new Size((int)(210 * scale), Math.Max(6, (int)(6 * scale)));
-        Location = StripPlacement.Place(screen.WorkingArea, Width, _position);
+        var work = screen.WorkingArea;
+        ClientSize = StripPlacement.SizeFor(work.Width, _logicalWidth, DeviceDpi);
+        Location = StripPlacement.Place(work, Width, _position);
+        if (!_layered) SetFallbackRegion();
+        RedrawStrip();
+    }
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        Reposition();
+    }
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == WmMouseActivate)
+        {
+            // Taking activation here would dismiss the card before MouseUp opens it again.
+            message.Result = (IntPtr)MaNoActivate;
+            return;
+        }
+        base.WndProc(ref message);
+    }
+    private void SetFallbackRegion()
+    {
         using var shape = new GraphicsPath();
         shape.AddArc(0, 0, Height, Height, 90, 180);
         shape.AddArc(Width - Height, 0, Height, Height, 270, 180);
@@ -117,35 +160,30 @@ internal sealed class StripForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(_theme.Surface);
-        var trackHeight = Math.Max(1, Height - Math.Max(1, (int)Math.Round(DeviceDpi / 96f)));
-        var track = new Rectangle(0, (Height - trackHeight) / 2, Width, trackHeight);
-        using var trackBrush = new SolidBrush(_theme.Track);
-        e.Graphics.FillRectangle(trackBrush, track);
-        if (_highlightOpacity > 0)
+        StripRenderer.Draw(e.Graphics, ClientSize, DeviceDpi / 96f, _views, _theme, _highlightOpacity);
+    }
+    private void RedrawStrip()
+    {
+        if (!IsHandleCreated || !Visible) return;
+        if (_layered)
         {
-            using var highlight = new SolidBrush(Color.FromArgb((int)(76 * _highlightOpacity), _theme.Muted));
-            e.Graphics.FillRectangle(highlight, ClientRectangle);
+            try
+            {
+                using var frame = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppPArgb);
+                using (var graphics = Graphics.FromImage(frame))
+                    StripRenderer.Draw(graphics, ClientSize, DeviceDpi / 96f, _views, _theme, _highlightOpacity);
+                StripWindowLayer.Update(Handle, frame);
+                return;
+            }
+            catch (ExternalException error)
+            {
+                Diagnostics.Write("strip-layer", error);
+                _layered = false;
+                UpdateStyles();
+                SetFallbackRegion();
+            }
         }
-        if (_views.Count < 2)
-        {
-            Draw(_views.FirstOrDefault(), track);
-            return;
-        }
-        var gap = Math.Max(2, Height / 2);
-        var half = (track.Width - gap) / 2;
-        var right = track.Left + half + gap;
-        Draw(_views[0], track with { Width = half });
-        Draw(_views[1], new Rectangle(right, track.Top, track.Right - right, track.Height));
-        using var divider = new SolidBrush(_theme.Surface);
-        e.Graphics.FillRectangle(divider, track.Left + half, track.Top, gap, track.Height);
-
-        void Draw(ProviderView? view, Rectangle bounds)
-        {
-            var primary = view?.Primary;
-            if (primary is null) return;
-            using var brush = new SolidBrush(_theme.UsageColor(view, primary));
-            e.Graphics.FillRectangle(brush, bounds with { Width = bounds.Width * primary.Remaining / 100 });
-        }
+        Invalidate();
     }
     private void Highlight(bool active)
     {
@@ -160,7 +198,7 @@ internal sealed class StripForm : Form
         {
             _highlight.Stop();
             _highlightOpacity = _highlightTarget;
-            Invalidate();
+            RedrawStrip();
         }
     }
     protected override void Dispose(bool disposing)
@@ -178,6 +216,18 @@ internal sealed class StripForm : Form
 
 internal static class StripPlacement
 {
+    private const float ReferenceWorkAreaWidth = 1600;
+    private const float MinimumWidthScale = .6f;
+    private const int LogicalHeight = 8;
+
+    public static Size SizeFor(int workWidth, int preferredWidth, int dpi)
+    {
+        var dpiScale = dpi / 96f;
+        var widthScale = Math.Clamp(workWidth / (ReferenceWorkAreaWidth * dpiScale), MinimumWidthScale, 1);
+        var width = (int)MathF.Round(preferredWidth * widthScale * dpiScale);
+        return new Size(Math.Clamp(width, 1, Math.Max(1, workWidth)), (int)MathF.Round(LogicalHeight * dpiScale));
+    }
+
     public static Point Place(Rectangle work, int width, double position)
     {
         var travel = Math.Max(0, work.Width - width);

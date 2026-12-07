@@ -3,17 +3,21 @@ using System.Windows.Automation.Peers;
 using System.Windows.Forms.Integration;
 using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using CheckBox = System.Windows.Controls.CheckBox;
+using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace AIUsageOverview;
 
 internal sealed partial class SettingsDialog : Window
 {
+    public const int DefaultWidth = 400;
     private readonly List<(ToolStripMenuItem Item, ButtonBase Control)> _bindings = new();
     private readonly DesktopTheme _theme;
     private double _textScale = 1;
     private int _textSizePercent = UserPreferences.MinimumTextSize;
+    private int _stripWidth = UserPreferences.DefaultStripWidth;
     public event Action<string, bool>? ProviderVisibilityChanged;
     public event Action<bool, int>? AppearanceChanged;
+    public event Action<int>? StripWidthChanged;
     public event Action? UpdateCheckRequested;
     public event Action? DiagnosticsRequested;
 
@@ -48,7 +52,7 @@ internal sealed partial class SettingsDialog : Window
         {
             if (IsVisible) Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
+                if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea);
             }));
         };
         ShowCodex.Click += (_, _) => ProviderVisibilityChanged?.Invoke(CodexUsageProvider.ProviderId, ShowCodex.IsChecked == true);
@@ -56,10 +60,15 @@ internal sealed partial class SettingsDialog : Window
         DarkTheme.Click += (_, _) => ChangeAppearance(_textSizePercent);
         DecreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent - UserPreferences.TextSizeStep);
         IncreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent + UserPreferences.TextSizeStep);
+        DecreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth - UserPreferences.StripWidthStep);
+        IncreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth + UserPreferences.StripWidthStep);
     }
 
     private void ChangeAppearance(int percent) => AppearanceChanged?.Invoke(DarkTheme.IsChecked == true,
         Math.Clamp(percent, UserPreferences.MinimumTextSize, UserPreferences.MaximumTextSize));
+
+    private void ChangeStripWidth(int width) => StripWidthChanged?.Invoke(
+        Math.Clamp(width, UserPreferences.MinimumStripWidth, UserPreferences.MaximumStripWidth));
 
     private void Bind(ToolStripMenuItem item, ButtonBase control)
     {
@@ -82,12 +91,18 @@ internal sealed partial class SettingsDialog : Window
         _textSizePercent = preferences.TextSizePercent;
         DecreaseTextSize.IsEnabled = _textSizePercent > UserPreferences.MinimumTextSize;
         IncreaseTextSize.IsEnabled = _textSizePercent < UserPreferences.MaximumTextSize;
-        var size = $"{_textSizePercent}%";
-        if (TextSizeValue.Text != size)
-        {
-            TextSizeValue.Text = size;
-            UIElementAutomationPeer.CreatePeerForElement(TextSizeValue)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        }
+        PresentValue(TextSizeValue, $"{_textSizePercent}%");
+        _stripWidth = preferences.StripWidth;
+        DecreaseStripWidth.IsEnabled = _stripWidth > UserPreferences.MinimumStripWidth;
+        IncreaseStripWidth.IsEnabled = _stripWidth < UserPreferences.MaximumStripWidth;
+        PresentValue(StripWidthValue, $"{_stripWidth} px");
+    }
+
+    private static void PresentValue(TextBlock field, string value)
+    {
+        if (field.Text == value) return;
+        field.Text = value;
+        UIElementAutomationPeer.CreatePeerForElement(field)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     public void PresentUpdateCheck(bool busy, string? status)
@@ -105,32 +120,34 @@ internal sealed partial class SettingsDialog : Window
         _textScale = textScale ?? theme.TextScale;
         DarkTheme.ToolTip = theme.HighContrast ? "Windows high contrast takes precedence." : null;
         _theme.Apply(theme, _textScale);
-        if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea, center: false);
+        if (IsVisible) Fit(Screen.FromRectangle(DesktopWindow.Bounds(this)).WorkingArea);
     }
 
-    public void ShowOn(Rectangle work)
+    public void ShowAtTop(Rectangle anchor)
     {
+        var work = Screen.FromRectangle(anchor).WorkingArea;
         DesktopWindow.Move(this, work.Location);
-        Fit(work, center: true);
+        Fit(work, anchor);
         Show();
-        Fit(work, center: true);
+        Fit(work, anchor);
         Activate();
         HeaderClose.Focus();
     }
 
-    private void Fit(Rectangle work, bool center)
+    private void Fit(Rectangle work, Rectangle? anchor = null)
     {
         var scale = DesktopWindow.Scale(this);
-        Width = Math.Min(440 * Math.Max(1, _textScale * .8), work.Width / scale);
+        Width = Math.Min(DefaultWidth * Math.Max(1, _textScale * .8), work.Width / scale);
         var maxHeight = Math.Max(1, work.Height / scale - 12);
         Frame.MaxHeight = maxHeight;
         Frame.Measure(new System.Windows.Size(Width, maxHeight));
         var width = (int)Math.Ceiling(Width * scale);
         var height = (int)Math.Ceiling(Math.Min(maxHeight, Frame.DesiredSize.Height) * scale);
-        var current = DesktopWindow.Bounds(this);
-        DesktopWindow.Move(this, center
-            ? new System.Drawing.Point(work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2)
-            : new System.Drawing.Point(Math.Clamp(current.Left, work.Left, Math.Max(work.Left, work.Right - width)),
-                Math.Clamp(current.Top, work.Top, Math.Max(work.Top, work.Bottom - height))));
+        var origin = anchor is { } source
+            ? new System.Drawing.Point(source.Left + (source.Width - width) / 2, work.Top + (int)Math.Round(8 * scale))
+            : DesktopWindow.Bounds(this).Location;
+        DesktopWindow.Move(this, new System.Drawing.Point(
+            Math.Clamp(origin.X, work.Left, Math.Max(work.Left, work.Right - width)),
+            Math.Clamp(origin.Y, work.Top, Math.Max(work.Top, work.Bottom - height))));
     }
 }

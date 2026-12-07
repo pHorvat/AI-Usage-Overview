@@ -67,6 +67,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         }
         _providers.Changed += Present;
         _visibility.Checked = _preferences.StripVisible;
+        _strip.LogicalWidth = _preferences.StripWidth;
         _strip.Position = _preferences.StripPosition;
         _ring.Checked = _preferences.RingEnabled;
         _refresh.Click += (_, _) => StartRefresh();
@@ -113,11 +114,11 @@ internal sealed class NotchApplicationContext : ApplicationContext
                 _settingsDialog is { IsKeyboardFocusWithin: true } || _diagnosticsDialog is { IsKeyboardFocusWithin: true }) return;
             OpenPopup(() => _strip.Bounds, true, false);
         };
-        _strip.Selected += () =>
+        _strip.Selected += () => Post(() =>
         {
-            if (_menu.Visible || _positionDialog is not null) return;
+            if (!_strip.Visible || _menu.Visible || _positionDialog is not null) return;
             OpenPopup(() => _strip.Bounds, true, true);
-        };
+        });
         _strip.DragStarted += () => _popup?.Dismiss();
         _strip.PositionChanged += SetStripPosition;
         _theme.Apply(_menu);
@@ -259,7 +260,10 @@ internal sealed class NotchApplicationContext : ApplicationContext
     }
     private void SavePreferences()
     {
-        if (!_preferences.Save()) MessageBox.Show("Your display preference works for this session, but could not be saved.", "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (_preferences.Save()) return;
+        MessageBox.Show(DesktopWindow.Owner(_settingsDialog),
+            "Windows could not save your app settings. This change applies until you exit. Open Settings → Diagnostics for details.",
+            "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
     private void SetStripPosition(double position)
     {
@@ -267,10 +271,20 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _preferences.StripPosition = _strip.Position;
         SavePreferences();
     }
+
+    private void SetStripWidth(int width)
+    {
+        if (_exit || _preferences.StripWidth == width) return;
+        _strip.LogicalWidth = width;
+        _preferences.StripWidth = _strip.LogicalWidth;
+        if (_popup is { IsVisible: true }) _popup.Present(_views, _theme);
+        PresentSettings();
+        SavePreferences();
+    }
     private void OpenSettingsDialog()
     {
         if (_exit || _positionDialog is not null) return;
-        var work = Screen.FromRectangle(_popup?.Bounds ?? _trayBounds()).WorkingArea;
+        var anchor = _popup?.Bounds ?? _trayBounds();
         _popup?.Dismiss();
         _menu.Close();
         if (_settingsDialog is not null)
@@ -284,12 +298,13 @@ internal sealed class NotchApplicationContext : ApplicationContext
         dialog.Closed += (_, _) => _settingsDialog = null;
         dialog.ProviderVisibilityChanged += SetProviderVisibility;
         dialog.AppearanceChanged += SetAppearance;
+        dialog.StripWidthChanged += SetStripWidth;
         dialog.UpdateCheckRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
         dialog.DiagnosticsRequested += OpenDiagnosticsDialog;
         dialog.PresentUpdateCheck(_updateInProgress, _updateStatus);
         dialog.UpdateTheme(_theme);
         PresentSettings();
-        dialog.ShowOn(work);
+        dialog.ShowAtTop(anchor);
     }
 
     private void PresentSettings() => _settingsDialog?.Present(_preferences);
@@ -458,16 +473,17 @@ internal sealed class NotchApplicationContext : ApplicationContext
             File.WriteAllText(_smokeReport, $"edition={ReleaseUpdater.InstalledEdition}\ntrayRegistered={_tray.Registered}\nstripAtTopCenter={stripAtTopCenter}\ncardWidth={bounds.Width}\ncardHeight={bounds.Height}\npreviewInteractive={popup.Interactive}\n");
             _ = ExitAsync(); return;
         }
-        _providers.Tick(DateTimeOffset.UtcNow);
-        if (DateTimeOffset.UtcNow >= _nextPaint) { Present(); _nextPaint = DateTimeOffset.UtcNow.AddSeconds(30); }
-        if (DateTimeOffset.UtcNow >= _nextTopMost)
-        { _strip.RestoreTopMost(); _nextTopMost = DateTimeOffset.UtcNow.AddSeconds(5); }
+        var now = DateTimeOffset.UtcNow;
+        _providers.Tick(now);
+        if (now >= _nextPaint) { Present(); _nextPaint = now.AddSeconds(30); }
+        else _popup?.UpdateNextRefresh(now);
+        if (now >= _nextTopMost)
+        { _strip.RestoreTopMost(); _nextTopMost = now.AddSeconds(5); }
     }
     private void OpenPopup(Func<Rectangle> anchor, bool below, bool interactive)
     {
         var popup = _popup ??= CreatePopup();
-        popup.Present(_views, _theme);
-        popup.Open(anchor, below, interactive);
+        popup.Open(anchor, below, interactive, _views, _theme);
     }
 
     private CardPopup CreatePopup()
@@ -489,7 +505,6 @@ internal sealed class NotchApplicationContext : ApplicationContext
                 ?? (index == 0 ? CodexUsageProvider.ProviderId : ClaudeUsageProvider.ProviderId);
             SetProviderVisibility(id, false);
         };
-        popup.MoveRequested += () => { popup.Dismiss(); _dispatch.BeginInvoke(new Action(OpenPositionDialog)); };
         popup.ReturnFocusRequested += () => _tray.ReturnFocus();
         return popup;
     }

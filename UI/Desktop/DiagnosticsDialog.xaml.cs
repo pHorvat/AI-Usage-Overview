@@ -7,6 +7,8 @@ namespace AIUsageOverview;
 
 internal sealed partial class DiagnosticsDialog : Window
 {
+    public const int DefaultWidth = 470;
+    public const int DefaultHeight = 420;
     private const string IssueUrl = "https://github.com/pHorvat/AI-Usage-Overview/issues/new";
     private readonly DesktopTheme _theme;
     private readonly string _version;
@@ -84,8 +86,8 @@ internal sealed partial class DiagnosticsDialog : Window
     private void Fit(Rectangle work, bool center)
     {
         var scale = DesktopWindow.Scale(this);
-        Width = Math.Min(520 * Math.Max(1, _textScale * .8), work.Width / scale);
-        Height = Math.Min(460 * Math.Max(1, _textScale * .8), work.Height / scale);
+        Width = Math.Min(DefaultWidth * Math.Max(1, _textScale * .8), work.Width / scale);
+        Height = Math.Min(DefaultHeight * Math.Max(1, _textScale * .8), work.Height / scale);
         var width = (int)Math.Ceiling(Width * scale);
         var height = (int)Math.Ceiling(Height * scale);
         var current = DesktopWindow.Bounds(this);

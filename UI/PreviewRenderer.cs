@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Size = System.Windows.Size;
@@ -35,8 +36,9 @@ internal static class PreviewRenderer
         var scenarios = states.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<ProviderView>)
             [CodexUsageProvider.ToView(pair.Value, now, pair.Value.Status == ConnectionStatus.Retrying
                 ? new RecoveryInfo("Codex did not answer the allowance request in time.", false, now.AddSeconds(15)) : null)]);
+        scenarios["normal"] = [scenarios["normal"][0] with { NextRefreshAt = now.AddMinutes(5) }];
         var waiting = new ProviderView("Claude Code", ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
-            ConnectLabel: "Set up Claude Code", CanConnect: true);
+            ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
         scenarios.Add("setup", []);
         scenarios.Add("claude-only", [ClaudeSample(now)]);
         scenarios.Add("claude-waiting", [waiting]);
@@ -74,16 +76,18 @@ internal static class PreviewRenderer
                 var compact = scenario.EndsWith("-preview", StringComparison.Ordinal);
                 var card = new UsagePanel();
                 card.Present(views, theme, now, textScale, compact);
-                Capture(card, (compact ? 302 : 380) * Math.Max(1, textScale * .85), scale, $"{prefix}-{scenario}.png");
+                Capture(card, (compact ? UsagePanel.PreviewWidth : UsagePanel.DetailsWidth) * Math.Max(1, textScale * .85), scale, $"{prefix}-{scenario}.png");
+                if (scale == 1 && scenario is "normal" or "full" or "dual" or "long-duration")
+                    Capture(card, 320, scale, $"{prefix}-{scenario}-narrow.png");
             }
             preferences.DarkTheme = theme.Dark;
             preferences.TextSizePercent = (int)(textScale * 100);
             settings.Present(preferences);
             settings.UpdateTheme(theme, textScale);
-            Capture((FrameworkElement)settings.Content, 440 * Math.Max(1, textScale * .8), scale, $"{prefix}-settings.png");
+            Capture((FrameworkElement)settings.Content, SettingsDialog.DefaultWidth * Math.Max(1, textScale * .8), scale, $"{prefix}-settings.png");
             diagnostics.UpdateTheme(theme, textScale);
-            Capture((FrameworkElement)diagnostics.Content, 520 * Math.Max(1, textScale * .8), scale, $"{prefix}-diagnostics.png",
-                height: 460 * Math.Max(1, textScale * .8));
+            Capture((FrameworkElement)diagnostics.Content, DiagnosticsDialog.DefaultWidth * Math.Max(1, textScale * .8), scale,
+                $"{prefix}-diagnostics.png", height: DiagnosticsDialog.DefaultHeight * Math.Max(1, textScale * .8));
         }
         settings.Close();
         diagnostics.Close();
@@ -121,8 +125,12 @@ internal static class PreviewRenderer
     private static IEnumerable<(string Text, Rect Bounds)> TextBounds(Visual visual, Visual root)
     {
         if (visual is UIElement { Visibility: not Visibility.Visible }) yield break;
-        if (visual is System.Windows.Controls.TextBlock { Text.Length: > 0 } text)
-            yield return (text.Text, text.TransformToAncestor(root).TransformBounds(new Rect(text.RenderSize)));
+        if (visual is System.Windows.Controls.TextBlock text)
+        {
+            var content = new TextRange(text.ContentStart, text.ContentEnd).Text;
+            if (content.Length > 0)
+                yield return (content, text.TransformToAncestor(root).TransformBounds(new Rect(text.RenderSize)));
+        }
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(visual); index++)
         {
             if (VisualTreeHelper.GetChild(visual, index) is not Visual child) continue;

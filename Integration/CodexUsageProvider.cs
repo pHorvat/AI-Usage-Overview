@@ -32,10 +32,12 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
         var recovery = _state.Status == ConnectionStatus.Retrying
             ? new RecoveryInfo(_retryCause, _busy, _schedule.Next == DateTimeOffset.MinValue ? null : _schedule.Next)
             : null;
+        var canRefresh = !_busy && _loginId is null && _state.Status != ConnectionStatus.SigningIn;
         return ToView(_state, now, recovery) with
         {
-            CanRefresh = !_busy && _loginId is null && _state.Status != ConnectionStatus.SigningIn,
-            CanConnect = !_busy && _state.Status != ConnectionStatus.SigningIn
+            CanRefresh = canRefresh,
+            CanConnect = !_busy && _state.Status != ConnectionStatus.SigningIn,
+            NextRefreshAt = canRefresh && _state.Status == ConnectionStatus.Ready && _schedule.Next > now ? _schedule.Next : null
         };
     }
 
@@ -59,8 +61,8 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
             status != ProviderStatus.SigningIn, status != ProviderStatus.SigningIn, state.UpdatedAt);
     }
 
-    public void Refresh() => StartRefresh();
-    public void TestConnection() => StartRefresh(allowSignInPrompt: false);
+    public void Refresh() => StartRefresh(onDemand: true);
+    public void TestConnection() => StartRefresh(onDemand: true, allowSignInPrompt: false);
     public void Connect() => StartLogin();
     public void UpdateTheme(AppTheme theme)
     {
@@ -120,9 +122,9 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
         });
         return client;
     }
-    private void StartRefresh(bool allowSignInPrompt = true)
-    { if (!_busy && !_exit && _loginId is null) _operation = RefreshAsync(allowSignInPrompt); }
-    private async Task RefreshAsync(bool allowSignInPrompt)
+    private void StartRefresh(bool onDemand = false, bool allowSignInPrompt = true)
+    { if (!_busy && !_exit && _loginId is null) _operation = RefreshAsync(onDemand, allowSignInPrompt); }
+    private async Task RefreshAsync(bool onDemand, bool allowSignInPrompt)
     {
         _busy = true; Publish();
         var offerLogin = false;
@@ -133,7 +135,7 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
             if (_exit || !ReferenceEquals(client, _client) || read.AccountGeneration != client.AccountGeneration || read.ConnectionGeneration != client.ConnectionGeneration) return;
             if (!client.Connected) throw new IOException("Codex disconnected.");
             _authFailures = 0;
-            _schedule.Succeeded(read.Update.Apply(_state.Snapshot, true));
+            _schedule.Succeeded(read.Update.Apply(_state.Snapshot, true), onDemand);
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
         catch (Exception error)

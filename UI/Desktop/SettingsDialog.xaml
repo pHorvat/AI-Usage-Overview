@@ -7,7 +7,7 @@
         FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="0" GlassFrameThickness="0"
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="0" GlassFrameThickness="0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
     <Border x:Name="Frame" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
@@ -17,7 +17,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
+            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="14,8,10,8">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Right" x:Name="HeaderClose" Style="{DynamicResource IconAction}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close">
@@ -28,11 +28,11 @@
             </Border>
             <ScrollViewer Grid.Row="1" x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Focusable="False">
-                <StackPanel Margin="16,13,16,15">
-                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,8"
+                <StackPanel Margin="13,10,13,12">
+                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,6"
                                AutomationProperties.HeadingLevel="Level2" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,7">
+                            BorderThickness="1" CornerRadius="10" Padding="10,7" Margin="0,0,0,6">
                         <StackPanel>
                             <DockPanel>
                                 <Button x:Name="CodexToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
@@ -43,7 +43,7 @@
                         </StackPanel>
                     </Border>
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="12,9">
+                            BorderThickness="1" CornerRadius="10" Padding="10,7">
                         <StackPanel>
                             <DockPanel>
                                 <Button x:Name="ClaudeToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
@@ -56,12 +56,23 @@
                         <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,0" />
                         <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" />
                     </WrapPanel>
-                    <TextBlock Text="Display" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8"
+                    <TextBlock Text="Display" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
                                AutomationProperties.HeadingLevel="Level2" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="12,5">
+                            BorderThickness="1" CornerRadius="10" Padding="10,4">
                         <StackPanel>
                             <CheckBox x:Name="StripVisible" Style="{DynamicResource Switch}" />
+                            <DockPanel Margin="0,4,0,2">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                    <Button x:Name="DecreaseStripWidth" Content="−" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Decrease strip width" ToolTip="Decrease strip width" />
+                                    <TextBlock x:Name="StripWidthValue" VerticalAlignment="Center" Margin="8,0"
+                                               AutomationProperties.LiveSetting="Polite" ToolTip="Preferred width at 100% Windows scaling. The indicator adapts to narrower displays." />
+                                    <Button x:Name="IncreaseStripWidth" Content="+" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Increase strip width" ToolTip="Increase strip width" />
+                                </StackPanel>
+                                <TextBlock Text="Strip width" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
                             <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
                             <CheckBox x:Name="DarkTheme" Content="Dark theme" Style="{DynamicResource Switch}" />
                             <DockPanel Margin="0,4,0,2">
@@ -80,10 +91,10 @@
                             </Border>
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="Start at sign-in" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8"
+                    <TextBlock Text="Start at sign-in" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
                                AutomationProperties.HeadingLevel="Level2" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="12,9">
+                            BorderThickness="1" CornerRadius="10" Padding="10,7">
                         <StackPanel>
                             <TextBlock Margin="0,0,0,7" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
                                        TextWrapping="Wrap" Text="Add a shortcut to the app’s executable in the Startup folder. Keep the executable in a permanent location." />
@@ -95,7 +106,7 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
-            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="17,9,12,9">
+            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="14,7,10,7">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

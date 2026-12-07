@@ -7,7 +7,7 @@
         FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
     <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
         <Grid>
@@ -16,7 +16,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="17,10,12,10">
+            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="14,8,10,8">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" x:Name="HeaderClose" Style="{DynamicResource IconAction}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Close" ToolTip="Close">
@@ -26,7 +26,7 @@
                                FontSize="{DynamicResource TitleText}" FontWeight="SemiBold" />
                 </DockPanel>
             </Border>
-            <Grid Grid.Row="1" Margin="16,13,16,12">
+            <Grid Grid.Row="1" Margin="13,10,13,10">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -84,7 +84,7 @@
                     </TextBox.Resources>
                 </TextBox>
             </Grid>
-            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="16,9,16,9">
+            <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="13,7">
                 <StackPanel>
                     <WrapPanel>
                         <Button x:Name="CopyReport" Content="Copy diagnostics" Style="{DynamicResource Action}" Margin="0,0,8,4" />

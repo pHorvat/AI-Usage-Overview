@@ -4,29 +4,35 @@
              xmlns:local="clr-namespace:AIUsageOverview" Focusable="False"
              FontFamily="Segoe UI" FontSize="{DynamicResource BodyText}" Foreground="{DynamicResource Ink}"
              UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-    <Border CornerRadius="13" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
+    <Border x:Name="Frame" CornerRadius="12" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Background="{DynamicResource Panel}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Border x:Name="Header" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1"
-                    Padding="13,7,7,7">
+                    Padding="11,7">
                 <DockPanel>
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                        <Button x:Name="RefreshButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Refresh" ToolTip="Refresh">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE72C;" />
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <Button x:Name="RefreshButton" Style="{DynamicResource PopupIconAction}" AutomationProperties.Name="Refresh" ToolTip="Refresh">
+                            <Path Style="{DynamicResource LineIcon}" Data="{DynamicResource RefreshIcon}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
-                        <Button x:Name="SettingsButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Settings" ToolTip="Settings">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE713;" />
+                        <Button x:Name="SettingsButton" Style="{DynamicResource PopupIconAction}" AutomationProperties.Name="Settings" ToolTip="Settings">
+                            <Path Style="{DynamicResource LineIcon}" Data="{DynamicResource SettingsIcon}"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
-                        <Button x:Name="CloseButton" Style="{DynamicResource IconAction}" AutomationProperties.Name="Close" ToolTip="Close">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE711;" />
+                        <Button x:Name="CloseButton" Style="{DynamicResource PopupIconAction}" AutomationProperties.Name="Close" ToolTip="Close">
+                            <Path Style="{DynamicResource LineIcon}" Data="{DynamicResource CloseIcon}" Width="12" Height="12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
                     </StackPanel>
-                    <TextBlock Text="AI Usage Overview" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold"
-                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <DockPanel VerticalAlignment="Center">
+                        <Path x:Name="ActivityGlyph" DockPanel.Dock="Left" Style="{DynamicResource LineIcon}" Data="{DynamicResource ActivityIcon}"
+                              Stroke="{DynamicResource Accent}" Width="16" Height="16" Margin="0,0,6,0" />
+                        <TextBlock Text="AI Usage Overview" FontSize="{DynamicResource PopupTitleText}" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+                    </DockPanel>
                 </DockPanel>
             </Border>
             <ScrollViewer Grid.Row="1" x:Name="UsageBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -54,17 +60,14 @@
                         </Grid>
                     </StackPanel>
                     <local:ProviderCard x:Name="FirstCard" />
-                    <Border x:Name="PreviewDivider" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Margin="0,10,0,0" />
-                    <local:ProviderCard x:Name="SecondCard" Margin="0,9,0,0" />
-                    <Border x:Name="PreviewFooter" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,10,0,0"
-                            Padding="0,7,0,0">
+                    <Border x:Name="PreviewDivider" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Margin="0,8,0,0" />
+                    <local:ProviderCard x:Name="SecondCard" Margin="0,7,0,0" />
+                    <Border x:Name="PreviewFooter" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,8,0,0"
+                            Padding="0,6,0,0">
                         <TextBlock Text="Click for details" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
                     </Border>
                 </StackPanel>
             </ScrollViewer>
-            <Border Grid.Row="2" x:Name="Footer" Padding="4,2,4,5">
-                <Button x:Name="MoveButton" Content="Move top indicator" Style="{DynamicResource QuietAction}" />
-            </Border>
         </Grid>
     </Border>
 </UserControl>

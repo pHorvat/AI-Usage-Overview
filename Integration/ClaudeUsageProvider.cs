@@ -62,7 +62,7 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
     {
         if (_report is not { } report || report.IsExpired(now))
             return new(Name, ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
-                ConnectLabel: "Set up Claude Code", CanConnect: true);
+                ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
         var windows = report.ActiveWindows(now).ToArray();
         var age = $"Last reported {UsageText.Age(report.ReportedAt, now)}";
         var status = windows.Length == 0 ? ProviderStatus.Waiting : ProviderStatus.Ready;

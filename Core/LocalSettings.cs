@@ -4,20 +4,26 @@ namespace AIUsageOverview;
 
 internal enum StripAlignment { Left, Center, Right }
 
-internal sealed class UserPreferences(string? path = null, string? legacyPath = null)
+internal sealed class UserPreferences(string? path = null, string? legacyPath = null, string? previousPath = null)
 {
     public const int MinimumTextSize = 100;
     public const int MaximumTextSize = 225;
     public const int TextSizeStep = 25;
+    public const int MinimumStripWidth = 120;
+    public const int DefaultStripWidth = 210;
+    public const int MaximumStripWidth = 420;
+    public const int StripWidthStep = 30;
 
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIUsageOverview");
     public static string LegacyDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
-    private readonly string _path = path ?? Path.Combine(DataDirectory, "settings.json");
+    private readonly string _path = path ?? Path.Combine(DataDirectory, "preferences.json");
+    private readonly string? _previousPath = previousPath ?? (path is null ? Path.Combine(DataDirectory, "settings.json") : null);
     private readonly string? _legacyPath = legacyPath ?? (path is null ? Path.Combine(LegacyDataDirectory, "settings.json") : null);
     private JsonObject _data = new();
     public bool RingEnabled { get; set; }
     public bool StripVisible { get; set; } = true;
     public double StripPosition { get; set; } = 0.5;
+    public int StripWidth { get; set; } = DefaultStripWidth;
     public bool DarkTheme { get; set; }
     public int TextSizePercent { get; set; } = MinimumTextSize;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
@@ -27,10 +33,23 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     {
         try
         {
-            var import = !File.Exists(_path) && _legacyPath is not null && File.Exists(_legacyPath);
-            _data = JsonNode.Parse(File.ReadAllText(import ? _legacyPath! : _path)) as JsonObject ?? new();
+            var source = _path;
+            var importLegacy = false;
+            if (!File.Exists(_path))
+            {
+                if (_previousPath is not null && File.Exists(_previousPath)) source = _previousPath;
+                else if (_legacyPath is not null && File.Exists(_legacyPath))
+                {
+                    source = _legacyPath;
+                    importLegacy = true;
+                }
+            }
+            _data = JsonNode.Parse(File.ReadAllText(source)) as JsonObject ?? new();
             RingEnabled = ReadBool("taskbarUsageRingEnabled", false);
             StripVisible = ReadBool("stripVisible", true);
+            StripWidth = _data["stripWidth"] is JsonValue stripWidth && stripWidth.TryGetValue<int>(out var width) &&
+                width is >= MinimumStripWidth and <= MaximumStripWidth && (width - MinimumStripWidth) % StripWidthStep == 0
+                ? width : DefaultStripWidth;
             DarkTheme = ReadBool("darkTheme", false);
             TextSizePercent = _data["textSizePercent"] is JsonValue size && size.TryGetValue<int>(out var percent) &&
                 percent is >= MinimumTextSize and <= MaximumTextSize && percent % TextSizeStep == 0
@@ -44,9 +63,9 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             LastUpdateCheckUtc = _data["lastUpdateCheckUtc"] is JsonValue checkedAt && checkedAt.TryGetValue<string>(out var timestamp)
                 && DateTimeOffset.TryParse(timestamp, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
-            EnabledProviders = import ? [CodexUsageProvider.ProviderId] : ReadProviders("enabledProviders");
+            EnabledProviders = importLegacy ? [CodexUsageProvider.ProviderId] : ReadProviders("enabledProviders");
             HiddenProviders = ReadProviders("hiddenProviders") ?? new(StringComparer.Ordinal);
-            if (import) Save();
+            if (source != _path) Save();
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -59,24 +78,51 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
         : null;
     public bool Save()
     {
+        string? temporary = null;
+        var operation = "settings-directory";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var directory = Path.GetDirectoryName(_path)!;
+            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
             _data["taskbarUsageRingEnabled"] = RingEnabled;
             _data["stripVisible"] = StripVisible;
             _data["stripPosition"] = StripPosition;
+            _data["stripWidth"] = StripWidth;
             _data["darkTheme"] = DarkTheme;
             _data["textSizePercent"] = TextSizePercent;
             _data["lastUpdateCheckUtc"] = LastUpdateCheckUtc?.ToString("O");
             if (EnabledProviders is not null)
                 _data["enabledProviders"] = WriteProviders(EnabledProviders);
             _data["hiddenProviders"] = WriteProviders(HiddenProviders);
-            File.WriteAllText(_path + ".tmp", _data.ToJsonString());
-            File.Move(_path + ".tmp", _path, true);
+
+            operation = "settings-write";
+            var pending = _path + $".{Guid.NewGuid():N}.tmp";
+            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                temporary = pending;
+                using var writer = new StreamWriter(stream);
+                writer.Write(_data.ToJsonString());
+            }
+
+            operation = "settings-replace";
+            if (File.Exists(_path)) File.Replace(temporary, _path, destinationBackupFileName: null);
+            else File.Move(temporary, _path);
+            temporary = null;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { Diagnostics.Write("settings-write", e); return false; }
+        {
+            Diagnostics.Write(operation, e);
+            return false;
+        }
+        finally
+        {
+            if (temporary is not null)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Diagnostics.Write("settings-cleanup", e); }
+            }
+        }
     }
     private static JsonArray WriteProviders(HashSet<string> providers) =>
         new(providers.Order(StringComparer.Ordinal).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());

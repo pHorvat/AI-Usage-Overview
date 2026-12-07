@@ -9,7 +9,8 @@ internal static class DesktopWindow
 {
     private const int ExtendedStyle = -20;
     private const int NoActivate = 0x08000000;
-    private const uint MoveFlags = 0x0015; // Keep size, z-order, and focus.
+    private const uint NoSize = 0x0001;
+    private const uint KeepZOrderAndFocus = 0x0014;
 
     public static IntPtr Handle(Window window) => new WindowInteropHelper(window).EnsureHandle();
 
@@ -17,7 +18,13 @@ internal static class DesktopWindow
         window is null ? null : new HandleOwner(Handle(window));
 
     public static void Move(Window window, System.Drawing.Point point) =>
-        SetWindowPos(Handle(window), IntPtr.Zero, point.X, point.Y, 0, 0, MoveFlags);
+        SetWindowPos(Handle(window), IntPtr.Zero, point.X, point.Y, 0, 0, NoSize | KeepZOrderAndFocus);
+
+    public static void SetBounds(Window window, Rectangle bounds)
+    {
+        if (Bounds(window) == bounds) return;
+        SetWindowPos(Handle(window), IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, KeepZOrderAndFocus);
+    }
 
     public static void SetPassive(Window window, bool passive)
     {

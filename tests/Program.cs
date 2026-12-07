@@ -109,6 +109,32 @@ internal static class Tests
                 schedule.Succeeded(snapshot with { Primary = new UsageWindow(30, null, 300) });
                 Check(schedule.Next == clock.GetUtcNow().AddMinutes(1));
             });
+            Run("manual refresh keeps the automatic deadline and can bring it forward when usage changes", () =>
+            {
+                var clock = new FakeClock(); var schedule = new RefreshSchedule(clock);
+                var snapshot = new UsageSnapshot(new UsageWindow(20, null, 300), null, null);
+                schedule.Succeeded(snapshot, onDemand: true);
+                Check(schedule.Next == clock.GetUtcNow().AddMinutes(1));
+                clock.Advance(TimeSpan.FromMinutes(1));
+                schedule.Succeeded(snapshot);
+                var next = clock.GetUtcNow().AddMinutes(2);
+                Check(schedule.Next == next);
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    clock.Advance(TimeSpan.FromSeconds(10));
+                    schedule.Succeeded(snapshot, onDemand: true);
+                    Check(schedule.Next == next);
+                }
+                clock.Advance(next - clock.GetUtcNow());
+                schedule.Succeeded(snapshot);
+                Check(schedule.Next == clock.GetUtcNow().AddMinutes(5));
+                var changed = snapshot with { Primary = new UsageWindow(25, null, 300) };
+                schedule.Succeeded(changed, onDemand: true);
+                Check(schedule.Next == clock.GetUtcNow().AddMinutes(1));
+                clock.Advance(TimeSpan.FromMinutes(1));
+                schedule.Succeeded(changed, onDemand: true);
+                Check(schedule.Next == clock.GetUtcNow().AddMinutes(1));
+            });
             Run("polling checks soon after an upcoming reset and failures back off", () =>
             {
                 var clock = new FakeClock(); var schedule = new RefreshSchedule(clock);
@@ -125,30 +151,35 @@ internal static class Tests
                 var directory = Path.Combine(Path.GetTempPath(), "CodexUsageNotch-tests-" + Guid.NewGuid());
                 Directory.CreateDirectory(directory);
                 var path = Path.Combine(directory, "settings.json");
+                var previousTemporaryFile = path + ".tmp";
                 try
                 {
                     File.WriteAllText(path, "{\"taskbarUsageRingEnabled\":true,\"futurePreference\":42}");
                     var preferences = new UserPreferences(path); preferences.Load();
-                    Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5 &&
+                    Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5 && preferences.StripWidth == 210 &&
                         preferences.HiddenProviders.Count == 0 && !preferences.DarkTheme && preferences.TextSizePercent == 100);
-                    preferences.StripVisible = false; preferences.StripPosition = 0.37;
+                    preferences.StripVisible = false; preferences.StripPosition = 0.37; preferences.StripWidth = 330;
                     preferences.DarkTheme = true; preferences.TextSizePercent = 175;
                     preferences.HiddenProviders.Add(ClaudeUsageProvider.ProviderId);
-                    preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z"); Check(preferences.Save());
+                    preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z");
+                    File.WriteAllText(previousTemporaryFile, "previous save");
+                    using (File.Open(previousTemporaryFile, FileMode.Open, FileAccess.Read, FileShare.None))
+                        Check(preferences.Save());
+                    Check(File.ReadAllText(previousTemporaryFile) == "previous save" && Directory.GetFiles(directory).Length == 2);
                     var next = new UserPreferences(path); next.Load();
-                    Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 &&
+                    Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 && next.StripWidth == 330 &&
                         next.DarkTheme && next.TextSizePercent == 175 &&
                         next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc &&
                         next.HiddenProviders.SetEquals([ClaudeUsageProvider.ProviderId]));
                     Check(File.ReadAllText(path).Contains("futurePreference"));
                     File.WriteAllText(path, "{\"stripAlignment\":\"Right\"}");
                     var legacy = new UserPreferences(path); legacy.Load(); Check(legacy.StripPosition == 1);
-                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\",\"darkTheme\":\"yes\",\"textSizePercent\":300}");
+                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\",\"stripWidth\":900,\"darkTheme\":\"yes\",\"textSizePercent\":300}");
                     var invalid = new UserPreferences(path); invalid.Load();
-                    Check(invalid.StripPosition == 0.5 && !invalid.DarkTheme && invalid.TextSizePercent == 100);
+                    Check(invalid.StripPosition == 0.5 && invalid.StripWidth == 210 && !invalid.DarkTheme && invalid.TextSizePercent == 100);
                     File.WriteAllText(path, "corrupt"); var corrupt = new UserPreferences(path); corrupt.Load(); Check(corrupt.StripVisible && !corrupt.RingEnabled);
                 }
-                finally { File.Delete(path); Directory.Delete(directory); }
+                finally { File.Delete(previousTemporaryFile); File.Delete(path); Directory.Delete(directory); }
             });
             Run("legacy settings import is one-time and keeps an explicitly empty tool list", () =>
             {
@@ -171,6 +202,33 @@ internal static class Tests
                     Check(second.Save());
                     first.Load();
                     Check(first.EnabledProviders?.SetEquals(["third-tool"]) == true);
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            Run("preferences migrate the older settings file without replacing it", () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-preferences-");
+                var previous = Path.Combine(root.FullName, "settings.json");
+                var legacy = Path.Combine(root.FullName, "legacy.json");
+                var canonical = Path.Combine(root.FullName, "preferences.json");
+                const string original = """{"stripWidth":330,"enabledProviders":[],"darkTheme":true,"futurePreference":42}""";
+                try
+                {
+                    File.WriteAllText(previous, original);
+                    File.WriteAllText(legacy, """{"stripWidth":120}""");
+                    var preferences = new UserPreferences(canonical, legacy, previous);
+                    using (File.Open(previous, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        preferences.Load();
+                        Check(File.Exists(canonical) && File.ReadAllText(canonical).Contains("futurePreference"));
+                        Check(preferences.StripWidth == 330 && preferences.DarkTheme && preferences.EnabledProviders?.Count == 0);
+                        preferences.StripWidth = 390;
+                        Check(preferences.Save());
+                    }
+                    Check(File.ReadAllText(previous) == original);
+                    var reloaded = new UserPreferences(canonical, legacy, previous);
+                    reloaded.Load();
+                    Check(reloaded.StripWidth == 390 && reloaded.DarkTheme && reloaded.EnabledProviders?.Count == 0);
                 }
                 finally { root.Delete(recursive: true); }
             });
@@ -228,6 +286,7 @@ internal static class Tests
                     provider.Refresh();
                     var view = provider.View(now);
                     Check(view.Primary?.Remaining == 57 && view.Accent == UsageAccent.Orange && provider.View(now.AddHours(1)).Stale);
+                    Check(provider.View(now.AddDays(8)) is { Status: ProviderStatus.Waiting, Accent: UsageAccent.Orange });
                     var custom = """{"statusLine":{"type":"command","command":"keep existing"},"other":true}""";
                     File.WriteAllText(setup.SettingsPath, custom);
                     Check(setup.HasCustomStatusLine());
@@ -268,17 +327,19 @@ internal static class Tests
                 try
                 {
                     var now = DateTimeOffset.UtcNow;
-                    File.WriteAllLines(path, new[] { $"{now:O} settings-write IOException -1", $"{now:O} login-start secret-value -2",
+                    File.WriteAllLines(path, new[] { $"{now:O} unrelated IOException -1", $"{now:O} login-start secret-value -2",
                         $"{now:O} usage-refresh TimeoutException -3 raw provider output" }
                         .Concat(Enumerable.Range(0, 12).Select(index => $"{now:O} usage-refresh TimeoutException {index}")));
                     var events = ConnectionDiagnostics.ReadRecentEvents(path);
                     Check(events.Length == 12 && events.All(entry => entry.Contains("usage-refresh  TimeoutException")));
-                    File.WriteAllLines(path, [$"{now:O} settings-write IOException -1", $"{now:O} login-start secret-value -2",
+                    File.WriteAllLines(path, [$"{now:O} unrelated IOException -1", $"{now:O} login-start secret-value -2",
                         $"{now:O} usage-refresh TimeoutException -3 raw provider output",
-                        $"{now:O} startup-setting UnauthorizedAccessException -2147024891"]);
+                        $"{now:O} startup-setting UnauthorizedAccessException -2147024891",
+                        $"{now:O} settings-replace UnauthorizedAccessException -2147024891"]);
                     events = ConnectionDiagnostics.ReadRecentEvents(path);
-                    Check(events.Length == 2 && events[0].Contains("login-start  Error  -2") && !events[0].Contains("secret-value"));
+                    Check(events.Length == 3 && events[0].Contains("login-start  Error  -2") && !events[0].Contains("secret-value"));
                     Check(events[1].Contains("startup-setting  UnauthorizedAccessException  -2147024891"));
+                    Check(events[2].Contains("settings-replace  UnauthorizedAccessException  -2147024891"));
                 }
                 finally { File.Delete(path); }
             });
@@ -419,6 +480,44 @@ internal static class Tests
                 var position = StripPlacement.PositionFor(work, width, left);
                 Check(StripPlacement.Place(work, width, position).X == left);
                 Check(StripPlacement.Place(new Rectangle(0, 0, 1000, 700), width, position).X > 0);
+            });
+            Run("strip narrows on displays with less usable width and keeps its height", () =>
+            {
+                var width = UserPreferences.DefaultStripWidth;
+                Check(StripPlacement.SizeFor(1920, width, 96) == new Size(210, 8));
+                Check(StripPlacement.SizeFor(1366, width, 96) == new Size(179, 8));
+                Check(StripPlacement.SizeFor(1920, width, 144) == new Size(252, 12));
+                Check(StripPlacement.SizeFor(2560, width, 144) == new Size(315, 12));
+                Check(StripPlacement.SizeFor(1024, width + UserPreferences.StripWidthStep, 96).Width >
+                    StripPlacement.SizeFor(1024, width, 96).Width);
+                Check(StripPlacement.SizeFor(80, width, 96).Width == 80);
+            });
+            Run("strip keeps smooth edges, provider colors, and a clickable seam at fractional DPI", () =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var codex = CodexUsageProvider.ToView(PreviewRenderer.Sample, now);
+                var claude = PreviewRenderer.ClaudeSample(now);
+                foreach (var scale in new[] { 1f, 1.25f, 1.5f, 2f })
+                foreach (var width in new[] { UserPreferences.MinimumStripWidth, UserPreferences.DefaultStripWidth, UserPreferences.MaximumStripWidth })
+                foreach (var workWidth in new[] { 1024, 3840 })
+                {
+                    var size = StripPlacement.SizeFor(workWidth, width, (int)(96 * scale));
+                    using var frame = new Bitmap(size.Width, size.Height,
+                        System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using var graphics = Graphics.FromImage(frame);
+                    var middle = frame.Height / 2;
+                    var leftColor = AppTheme.Light.UsageColor(codex, codex.Primary).ToArgb();
+                    StripRenderer.Draw(graphics, frame.Size, scale, [codex], AppTheme.Light, 0);
+                    Check(frame.GetPixel(0, 0).A == 0 && frame.GetPixel(frame.Width / 8, middle).ToArgb() == leftColor);
+                    Check(Enumerable.Range(0, middle).Any(y => Enumerable.Range(0, middle).Any(x => frame.GetPixel(x, y).A is > 0 and < 255)));
+
+                    graphics.Clear(Color.Transparent);
+                    StripRenderer.Draw(graphics, frame.Size, scale, [codex, claude], AppTheme.Light, 0);
+                    var rightColor = AppTheme.Light.UsageColor(claude, claude.Primary).ToArgb();
+                    Check(frame.GetPixel(frame.Width / 8, middle).ToArgb() == leftColor &&
+                        frame.GetPixel(frame.Width * 3 / 4, middle).ToArgb() == rightColor &&
+                        frame.GetPixel(frame.Width / 2, middle).A == 1);
+                }
             });
             Run("native tray tooltip includes allowance details within the shell limit", () =>
             {

@@ -6,11 +6,11 @@ internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Co
 {
     private const uint GetClientAreaAnimation = 0x1042;
     public static AppTheme Light => new(Color.FromArgb(250, 251, 252), Color.FromArgb(24, 32, 40), Color.FromArgb(87, 101, 112), Color.FromArgb(215, 223, 228), Color.FromArgb(225, 232, 237), false);
-    public static AppTheme Night => new(Color.FromArgb(21, 25, 31), Color.FromArgb(233, 237, 242), Color.FromArgb(154, 165, 179), Color.FromArgb(48, 55, 65), Color.FromArgb(48, 56, 66), true);
+    public static AppTheme Night => new(Color.FromArgb(17, 20, 26), Color.FromArgb(237, 241, 247), Color.FromArgb(155, 168, 184), Color.FromArgb(43, 51, 63), Color.FromArgb(48, 57, 70), true);
     public static AppTheme Contrast => new(SystemColors.Window, SystemColors.WindowText, SystemColors.WindowText, SystemColors.WindowText, SystemColors.ControlDark, false, true);
     public static AppTheme Default => SystemInformation.HighContrast ? Contrast : Light;
     public float TextScale { get; init; } = 1;
-    public Color ProviderSurface => HighContrast ? Surface : Dark ? Color.FromArgb(26, 31, 38) : Color.White;
+    public Color ProviderSurface => HighContrast ? Surface : Dark ? Color.FromArgb(25, 30, 38) : Color.White;
     public bool AnimationsEnabled => !HighContrast && SystemParametersInfo(GetClientAreaAnimation, 0, out var enabled, 0) && enabled;
 
     public static AppTheme FromPreferences(UserPreferences preferences)
@@ -26,14 +26,25 @@ internal sealed record AppTheme(Color Surface, Color Foreground, Color Muted, Co
     public Color Accent(int remaining) => HighContrast ? SystemColors.Highlight : remaining <= 10
         ? Dark ? Color.FromArgb(255, 126, 120) : Color.FromArgb(182, 44, 44)
         : remaining <= 25 ? Dark ? Color.FromArgb(241, 188, 88) : Color.FromArgb(144, 92, 10)
-        : Dark ? Color.FromArgb(87, 219, 193) : Color.FromArgb(0, 122, 102);
+        : Dark ? Color.FromArgb(91, 216, 195) : Color.FromArgb(0, 122, 102);
+
+    public Color ProviderAccent(UsageAccent accent) => accent == UsageAccent.Orange && !HighContrast
+        ? Dark ? Color.FromArgb(246, 154, 104) : Color.FromArgb(180, 83, 31)
+        : Accent(100);
+
+    public Color TintForProvider(Color color, UsageAccent? accent, float strength)
+    {
+        if (HighContrast || accent != UsageAccent.Orange) return color;
+        var orange = ProviderAccent(UsageAccent.Orange);
+        return Color.FromArgb(Blend(color.R, orange.R), Blend(color.G, orange.G), Blend(color.B, orange.B));
+
+        int Blend(int channel, int target) => (int)MathF.Round(channel + (target - channel) * strength);
+    }
 
     public Color UsageColor(ProviderView? view, UsageWindow? window)
     {
         if (view is null || view.Stale || window is null) return Muted;
-        if (view.Accent == UsageAccent.Orange && !HighContrast)
-            return Dark ? Color.FromArgb(246, 154, 104) : Color.FromArgb(180, 83, 31);
-        return Accent(window.Remaining);
+        return view.Accent == UsageAccent.Orange ? ProviderAccent(view.Accent) : Accent(window.Remaining);
     }
     public void Apply(Control control)
     {
