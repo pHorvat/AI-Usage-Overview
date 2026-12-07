@@ -29,7 +29,8 @@
             <ScrollViewer Grid.Row="1" x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Focusable="False">
                 <StackPanel Margin="16,13,16,15">
-                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,8"
+                               AutomationProperties.HeadingLevel="Level2" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
                             BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,7">
                         <StackPanel>
@@ -51,7 +52,12 @@
                             <CheckBox x:Name="ShowClaude" Content="Show Claude Code in usage" Style="{DynamicResource Switch}" />
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="Display and startup" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,0" />
+                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" />
+                    </WrapPanel>
+                    <TextBlock Text="Display" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8"
+                               AutomationProperties.HeadingLevel="Level2" />
                     <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
                             BorderThickness="1" CornerRadius="10" Padding="12,5">
                         <StackPanel>
@@ -69,19 +75,24 @@
                                 </StackPanel>
                                 <TextBlock Text="Text size" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
+                            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,6,0,3" Padding="0,7,0,0">
+                                <Button x:Name="MoveStrip" Style="{DynamicResource Action}" HorizontalAlignment="Left" />
+                            </Border>
                         </StackPanel>
                     </Border>
-                    <TextBlock Margin="0,12,0,6" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
-                               TextWrapping="Wrap" Text="To launch at sign-in, keep the app in a permanent location and add a shortcut to its executable in the Startup folder." />
-                    <WrapPanel>
-                        <Button x:Name="StartupFolder" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="Startup" Style="{DynamicResource Action}" Margin="0,0,0,4" />
-                    </WrapPanel>
-                    <WrapPanel Margin="0,12,0,0">
-                        <Button x:Name="MoveStrip" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                    </WrapPanel>
+                    <TextBlock Text="Start at sign-in" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,15,0,8"
+                               AutomationProperties.HeadingLevel="Level2" />
+                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                            BorderThickness="1" CornerRadius="10" Padding="12,9">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,7" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                                       TextWrapping="Wrap" Text="Add a shortcut to the app’s executable in the Startup folder. Keep the executable in a permanent location." />
+                            <WrapPanel>
+                                <Button x:Name="StartupFolder" Style="{DynamicResource Action}" Margin="0,0,7,0" />
+                                <Button x:Name="Startup" Style="{DynamicResource QuietAction}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
             <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="17,9,12,9">

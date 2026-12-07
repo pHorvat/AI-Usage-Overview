@@ -15,7 +15,7 @@ Download either Windows x64 edition. [GitHub Releases](https://github.com/pHorva
 
 Open one edition. The app appears beside the clock, sometimes in the notification overflow area.
 
-The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** in the app’s settings or tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
+The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** under **Settings → Start at sign-in** or in the tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
 - **Claude Code.** Choose **Manage tools → Set up Claude Code**. Confirm the local export setup, then use a signed-in Claude Code session. Anthropic documents the 5-hour and 7-day status-line fields on Pro, Max, and Ultra after the first API response. The app shows **Waiting for Claude Code activity** until a quota report arrives. [Claude Code status line documentation](https://code.claude.com/docs/en/statusline)
@@ -53,7 +53,7 @@ The app displays **percentage remaining**. Codex uses its primary allowance for 
 
 **Refresh now** requests a fresh Codex reading and reloads the latest local Claude report. The Claude reading is labeled **Last reported**. Repeating the same status-line data keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
 
-In **Settings → Display and startup**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
+In **Settings → Display**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
 
 ![Codex-only card in light mode](Assets/usage-card-light.png)
 
