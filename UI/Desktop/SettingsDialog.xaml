@@ -71,11 +71,16 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
+                    <TextBlock Margin="0,12,0,6" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                               TextWrapping="Wrap" Text="To launch at sign-in, keep the app in a permanent location and add a shortcut to its executable in the Startup folder." />
+                    <WrapPanel>
+                        <Button x:Name="StartupFolder" Style="{DynamicResource Action}" Margin="0,0,7,4" />
+                        <Button x:Name="Startup" Style="{DynamicResource Action}" Margin="0,0,0,4" />
+                    </WrapPanel>
                     <WrapPanel Margin="0,12,0,0">
                         <Button x:Name="MoveStrip" Style="{DynamicResource Action}" Margin="0,0,7,4" />
                         <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,4" />
                         <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" Margin="0,0,7,4" />
-                        <Button x:Name="Startup" Style="{DynamicResource Action}" Margin="0,0,0,4" />
                     </WrapPanel>
                 </StackPanel>
             </ScrollViewer>

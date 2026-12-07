@@ -17,7 +17,7 @@ internal sealed partial class SettingsDialog : Window
     public event Action? UpdateCheckRequested;
     public event Action? DiagnosticsRequested;
 
-    public SettingsDialog(ToolStripMenuItem visibility, ToolStripMenuItem ring, ToolStripMenuItem startup,
+    public SettingsDialog(ToolStripMenuItem visibility, ToolStripMenuItem ring, ToolStripMenuItem startupFolder, ToolStripMenuItem startup,
         ToolStripMenuItem refresh, ToolStripMenuItem move, ToolStripMenuItem connect, ToolStripMenuItem codex,
         ToolStripMenuItem claude, ToolStripMenuItem exit, string? version)
     {
@@ -26,6 +26,7 @@ internal sealed partial class SettingsDialog : Window
         ElementHost.EnableModelessKeyboardInterop(this);
         Bind(visibility, StripVisible);
         Bind(ring, Ring);
+        Bind(startupFolder, StartupFolder);
         Bind(startup, Startup);
         Bind(refresh, RefreshAll);
         Bind(move, MoveStrip);

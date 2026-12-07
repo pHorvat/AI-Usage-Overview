@@ -50,6 +50,7 @@ internal static class PreviewRenderer
         using var menu = new ContextMenuStrip();
         var visibility = new ToolStripMenuItem("Show top indicator") { Checked = true };
         var ring = new ToolStripMenuItem("Tray usage ring");
+        var startupFolder = new ToolStripMenuItem("Open Startup folder…");
         var startup = new ToolStripMenuItem("Windows startup settings…");
         var refresh = new ToolStripMenuItem("Refresh now");
         var move = new ToolStripMenuItem("Move top indicator…");
@@ -57,9 +58,9 @@ internal static class PreviewRenderer
         var codex = new ToolStripMenuItem("Disable Codex");
         var claude = new ToolStripMenuItem("Set up Claude Code");
         var exit = new ToolStripMenuItem("Exit");
-        menu.Items.AddRange([visibility, ring, startup, refresh, move, connect, codex, claude, exit]);
+        menu.Items.AddRange([visibility, ring, startupFolder, startup, refresh, move, connect, codex, claude, exit]);
         var version = $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}";
-        var settings = new SettingsDialog(visibility, ring, startup, refresh, move, connect, codex, claude, exit, version);
+        var settings = new SettingsDialog(visibility, ring, startupFolder, startup, refresh, move, connect, codex, claude, exit, version);
         var preferences = new UserPreferences();
         var diagnostics = new DiagnosticsDialog(version, ["2026-01-01 10:00:00 UTC  usage-refresh  TimeoutException  -2146233083"]);
         diagnostics.Present(scenarios["normal"][0], waiting);

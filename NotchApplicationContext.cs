@@ -17,6 +17,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
     private readonly ToolStripMenuItem _ring = new("Tray usage ring");
+    private readonly ToolStripMenuItem _startupFolder = new("Open Startup folder…");
     private readonly ToolStripMenuItem _startup = new("Windows startup settings…");
     private readonly ToolStripMenuItem _connect = new("Connect ChatGPT…");
     private readonly ToolStripMenuItem _refresh = new("Refresh now");
@@ -83,10 +84,13 @@ internal sealed class NotchApplicationContext : ApplicationContext
             PresentSettings();
         };
         _ring.Click += (_, _) => { _preferences.RingEnabled = !_preferences.RingEnabled; _ring.Checked = _preferences.RingEnabled; SavePreferences(); Present(); };
-        _startup.Click += (_, _) => OpenPage("ms-settings:startupapps", "startup-settings-open",
+        _startupFolder.Click += (_, _) => OpenExternal(
+            Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+            "startup-folder-open", "Press Windows+R, enter shell:startup, and press Enter.", "shell:startup");
+        _startup.Click += (_, _) => OpenExternal("ms-settings:startupapps", "startup-settings-open",
             "Open Windows Settings, then choose Apps and Startup.");
         _exitItem.Click += async (_, _) => await ExitAsync();
-        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startup,
+        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startupFolder, _startup,
             new ToolStripSeparator(), _version, _exitItem]);
         _menu.Closed += (_, _) => _tray.ReturnFocus();
         _tray.Selected += () =>
@@ -165,7 +169,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
                 $"AI Usage Overview v{version} is available. Open the GitHub release page?\n\nYour edition is {update.AssetName}.",
                 "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
             if (answer == DialogResult.Yes && !_exit)
-                OpenPage(update.ReleasePage.AbsoluteUri, "update-page-open", "Open GitHub Releases in your browser to view this update.");
+                OpenExternal(update.ReleasePage.AbsoluteUri, "update-page-open", "Open GitHub Releases in your browser to view this update.");
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { return; }
         catch (Exception error)
@@ -180,11 +184,11 @@ internal sealed class NotchApplicationContext : ApplicationContext
         }
     }
 
-    private void OpenPage(string address, string operation, string failureMessage)
+    private void OpenExternal(string target, string operation, string failureMessage, string arguments = "")
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            using var process = Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true });
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         {
@@ -214,7 +218,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _settingsDialog.Activate();
             return;
         }
-        var dialog = new SettingsDialog(_visibility, _ring, _startup, _refresh, _move, _connect, _codexToggle, _claudeToggle,
+        var dialog = new SettingsDialog(_visibility, _ring, _startupFolder, _startup, _refresh, _move, _connect, _codexToggle, _claudeToggle,
             _exitItem, _version.Text);
         _settingsDialog = dialog;
         dialog.Closed += (_, _) => _settingsDialog = null;

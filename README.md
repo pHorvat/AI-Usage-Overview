@@ -15,7 +15,7 @@ Download either Windows x64 edition. [GitHub Releases](https://github.com/pHorva
 
 Open one edition. The app appears beside the clock, sometimes in the notification overflow area.
 
-Use **Windows startup settings…** in the app to manage existing startup entries in Windows. To set up startup for a portable copy, follow the Startup folder instructions in Microsoft’s guide and keep the executable in a stable location. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
+The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** in the app’s settings or tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
 - **Claude Code.** Choose **Manage tools → Set up Claude Code**. Confirm the local export setup, then use a signed-in Claude Code session. Anthropic documents the 5-hour and 7-day status-line fields on Pro, Max, and Ultra after the first API response. The app shows **Waiting for Claude Code activity** until a quota report arrives. [Claude Code status line documentation](https://code.claude.com/docs/en/statusline)
@@ -47,7 +47,7 @@ The default setup edits the user-level Claude Code settings file. If a project o
 | Click the top strip | Open the interactive card |
 | Drag the top strip | Move it along the top edge |
 | Press Escape or click elsewhere | Close the card |
-| Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, open Windows startup settings, or exit |
+| Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, open the Startup folder or Windows startup settings, or exit |
 
 The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and displays current readings in orange. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
