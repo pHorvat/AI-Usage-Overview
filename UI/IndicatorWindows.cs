@@ -8,8 +8,9 @@ internal sealed class StripForm : Form
 {
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
-    private readonly System.Windows.Forms.Timer _hover = new() { Interval = 850 };
+    private readonly System.Windows.Forms.Timer _hover = new();
     private readonly System.Windows.Forms.Timer _highlight = new() { Interval = 16 };
+    private int _hoverDelay = UserPreferences.DefaultStripHoverDelay;
     private double _position = 0.5;
     private int _logicalWidth = UserPreferences.DefaultStripWidth;
     private Point? _dragStart;
@@ -42,6 +43,15 @@ internal sealed class StripForm : Form
             Reposition();
         }
     }
+    public int HoverDelay
+    {
+        get => _hoverDelay;
+        set
+        {
+            _hoverDelay = Math.Clamp(value, 0, UserPreferences.MaximumStripHoverDelay);
+            if (_hover.Enabled) StartHover();
+        }
+    }
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
     {
@@ -59,10 +69,10 @@ internal sealed class StripForm : Form
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true; Cursor = Cursors.Hand;
         AccessibleName = "Usage indicator";
-        _hover.Tick += (_, _) => { _hover.Stop(); if (_dragStart is null && Bounds.Contains(Cursor.Position)) HoverRequested?.Invoke(); };
+        _hover.Tick += (_, _) => RequestHover();
         MouseEnter += (_, _) =>
         {
-            if (_dragStart is null) _hover.Start();
+            if (_dragStart is null) StartHover();
             Highlight(true);
         };
         MouseLeave += (_, _) => { _hover.Stop(); Highlight(false); };
@@ -93,6 +103,18 @@ internal sealed class StripForm : Form
         MouseCaptureChanged += (_, _) => EndDrag(false);
         Shown += (_, _) => { Reposition(); RestoreTopMost(); };
         Reposition();
+    }
+    private void StartHover()
+    {
+        _hover.Stop();
+        if (_hoverDelay == 0) { RequestHover(); return; }
+        _hover.Interval = _hoverDelay;
+        _hover.Start();
+    }
+    private void RequestHover()
+    {
+        _hover.Stop();
+        if (Visible && _dragStart is null && Bounds.Contains(Cursor.Position)) HoverRequested?.Invoke();
     }
     internal void BeginDrag(Point pointer)
     {

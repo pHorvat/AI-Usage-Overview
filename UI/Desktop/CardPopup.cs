@@ -14,6 +14,7 @@ internal sealed class CardPopup : Window, IDisposable
     private readonly Func<System.Drawing.Point> _pointerPosition;
     private readonly IReadOnlySet<string>? _hiddenProviders;
     private Func<Rectangle>? _anchor;
+    private MouseClickMonitor? _clickMonitor;
     private bool _below;
     private bool _disposing;
     private long? _leftAt;
@@ -22,6 +23,7 @@ internal sealed class CardPopup : Window, IDisposable
     private double _textScale = 1;
     public UsagePanel Card { get; } = new();
     public bool Interactive { get; private set; }
+    public bool AnchoredToStrip => _below;
     public Rectangle Bounds => DesktopWindow.Bounds(this);
     public event Action? RefreshRequested;
     public event Action? SettingsRequested;
@@ -106,6 +108,8 @@ internal sealed class CardPopup : Window, IDisposable
             Card.FocusFirstAction();
         }
         else _watch.Start();
+        if (interactive && below && IsVisible) _clickMonitor ??= new MouseClickMonitor(QueueOutsideClick);
+        else StopClickMonitor();
     }
 
     public void Open(Func<Rectangle> anchor, bool below, bool interactive, IReadOnlyList<ProviderView> views, AppTheme theme)
@@ -173,6 +177,23 @@ internal sealed class CardPopup : Window, IDisposable
         if (Environment.TickCount64 - _leftAt >= 400) Dismiss();
     }
 
+    private void QueueOutsideClick(System.Drawing.Point pointer)
+    {
+        // A non-activating strip can open the card even when Windows leaves another window focused.
+        var monitor = _clickMonitor;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (ReferenceEquals(monitor, _clickMonitor) && IsVisible &&
+                !Bounds.Contains(pointer) && !(_anchor?.Invoke().Contains(pointer) ?? false)) Dismiss();
+        }));
+    }
+
+    private void StopClickMonitor()
+    {
+        _clickMonitor?.Dispose();
+        _clickMonitor = null;
+    }
+
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
@@ -189,6 +210,7 @@ internal sealed class CardPopup : Window, IDisposable
     public void Dismiss()
     {
         _watch.Stop();
+        StopClickMonitor();
         Interactive = false;
         if (IsVisible) Hide();
     }

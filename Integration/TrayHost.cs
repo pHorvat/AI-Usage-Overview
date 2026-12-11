@@ -20,7 +20,7 @@ internal sealed class TrayHost : NativeWindow, IDisposable
     public bool Registered => _added;
     public TrayHost()
     {
-        CreateHandle(new CreateParams { Caption = "CodexUsageNotch.TrayHost", Style = unchecked((int)0x80000000), ExStyle = 0x80 });
+        CreateHandle(new CreateParams { Caption = "AIUsageOverview.TrayHost", Style = unchecked((int)0x80000000), ExStyle = 0x80 });
         _retry.Tick += (_, _) => { if (!_added) Register(); };
         _retry.Start();
     }

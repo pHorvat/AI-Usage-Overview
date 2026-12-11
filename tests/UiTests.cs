@@ -61,6 +61,23 @@ internal static class UiTests
                 strip.Hide(); strip.Show(); Pump(80);
                 Check(strip.Location == StripPlacement.Place(primaryWork, strip.Width, 0.5),
                     "strip stays at top center after hide/show");
+                if (!skipShellRegistration)
+                {
+                    var hoverCount = 0;
+                    strip.HoverRequested += () => hoverCount++;
+                    var hoverPoint = new Point(strip.Left + strip.Width / 2, strip.Top + strip.Height / 2);
+                    var away = new Point(hoverPoint.X, strip.Bottom + 20);
+                    strip.HoverDelay = 300;
+                    Cursor.Position = away; Pump(50);
+                    Cursor.Position = hoverPoint; Pump(100);
+                    Check(hoverCount == 0, "the preview waits for the configured hover delay");
+                    Until(() => hoverCount == 1);
+                    Cursor.Position = away; Pump(50);
+                    strip.HoverDelay = 0;
+                    Cursor.Position = hoverPoint;
+                    Until(() => hoverCount == 2);
+                    Check(!Field<System.Windows.Forms.Timer>(strip, "_hover").Enabled, "zero hover delay displays the preview without a timer");
+                }
             }
             using (var dialog = new PositionDialog(0.5, 1000, AppTheme.Default))
             {
@@ -118,6 +135,21 @@ internal static class UiTests
                     "clicking from the preview and clicking again keep one card open below the strip");
                 Check(previewHasRoundedCorners && HasRoundedCorners(stripCard), "the window corners stay rounded when the preview expands");
                 stripCard.Dismiss();
+                if (!skipShellRegistration)
+                {
+                    using var outsideStrip = new StripForm { Position = 0 };
+                    var outsideClicks = 0;
+                    outsideStrip.Selected += () => outsideClicks++;
+                    outsideStrip.Show();
+                    stripCard.Open(() => stripAnchor, true, true);
+                    Cursor.Position = new Point(outsideStrip.Left + outsideStrip.Width / 2, outsideStrip.Top + outsideStrip.Height / 2);
+                    Check(WindowFromPoint(Cursor.Position) == outsideStrip.Handle, "the outside click lands on the non-activating test window");
+                    MouseEvent(0x0002, 0, 0, 0, UIntPtr.Zero);
+                    MouseEvent(0x0004, 0, 0, 0, UIntPtr.Zero);
+                    Until(() => !stripCard.IsVisible && outsideClicks == 1);
+                    Check(!stripCard.IsVisible && outsideClicks == 1,
+                        "a click on a non-activating window dismisses the strip card and reaches the target");
+                }
             }
             using (var startupCard = new CardPopup())
             {
@@ -407,12 +439,13 @@ internal static class UiTests
         claude.Install();
         var updateChecks = 0;
         var updateResult = new TaskCompletionSource<ReleaseUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var context = new NotchApplicationContext(clientFactory: () => new CodexUsageClient(() => transports.Dequeue()), trayBounds: () => icon,
+        var desktopForeground = false;
+        using var context = new UsageApplicationContext(clientFactory: () => new CodexUsageClient(() => transports.Dequeue()), trayBounds: () => icon,
             preferences: preferences, claude: claude, checkForUpdate: (_, _) =>
             {
                 updateChecks++;
                 return updateResult.Task;
-            });
+            }, desktopIsForeground: () => desktopForeground);
         var provider = (CodexUsageProvider)context.FindProvider(CodexUsageProvider.ProviderId)!;
         UsageState State() => Field<UsageState>(provider, "_state");
         var connect = Field<ToolStripMenuItem>(context, "_connect");
@@ -423,7 +456,7 @@ internal static class UiTests
                 "tray menu offers position controls next to refresh");
             check(menu.Items.OfType<ToolStripMenuItem>().All(item => item.Text != "Top indicator position"),
                 "tray menu omits the redundant position submenu");
-            check(menu.Items.OfType<ToolStripLabel>().Any(item => item.Text == $"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}"),
+            check(menu.Items.OfType<ToolStripLabel>().Any(item => item.Text == $"Version {AppVersion.Display(typeof(UsageApplicationContext).Assembly.GetName().Version)}"),
                 "tray menu displays the installed version");
             Until(() => State().Status == ConnectionStatus.Ready && provider.View(DateTimeOffset.UtcNow).CanRefresh);
             var next = Field<RefreshSchedule>(provider, "_schedule").Next;
@@ -548,6 +581,21 @@ internal static class UiTests
                 strip.Position == oldPosition && strip.Location == StripPlacement.Place(work, expectedWidth, oldPosition),
                 "strip width updates immediately, preserves placement, and saves the choice");
             ClickWpf(settings.DecreaseStripWidth);
+            ClickWpf(settings.IncreaseHoverDelay);
+            saved.Load();
+            check(saved.StripHoverDelay == 900 && settings.HoverDelayValue.Text == "900 ms" && strip.HoverDelay == 900,
+                "the hover delay updates the live strip and survives reloading preferences");
+            var desktopOnly = Field<ToolStripMenuItem>(context, "_desktopOnly");
+            desktopOnly.PerformClick();
+            saved.Load();
+            check(desktopOnly.Checked && saved.StripDesktopOnly && !strip.Visible,
+                "the tray switch persists desktop-only mode and hides the strip over other windows");
+            desktopForeground = true;
+            Until(() => strip.Visible);
+            desktopForeground = false;
+            Until(() => !strip.Visible);
+            desktopOnly.PerformClick();
+            check(!desktopOnly.Checked && strip.Visible, "returning to always on top shows the strip above other windows");
             ClickOption(visibility);
             check(visibility.IsChecked == false && !strip.Visible, "Settings hides the same top indicator as the tray menu");
             ClickOption(visibility);
@@ -660,6 +708,8 @@ internal static class UiTests
     }
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] private static extern int GetWindowRgn(IntPtr window, IntPtr region);
     [DllImport("gdi32.dll")] private static extern bool PtInRegion(IntPtr region, int x, int y);

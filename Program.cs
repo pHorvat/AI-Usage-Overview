@@ -32,11 +32,11 @@ internal static class Program
             return 1;
         using var updateReady = ready;
         var smoke = args is ["--smoke-test", _];
-        using var mutex = new Mutex(true, "Local\\CodexUsageNotch-" + WindowsIdentity.GetCurrent().User?.Value + (smoke ? "-smoke" : ""), out var first);
+        using var mutex = new Mutex(true, "Local\\AIUsageOverview-" + WindowsIdentity.GetCurrent().User?.Value + (smoke ? "-smoke" : ""), out var first);
         if (!first) return updateReady is null ? 0 : 1;
         try
         {
-            using var context = new NotchApplicationContext(smoke ? args[1] : null);
+            using var context = new UsageApplicationContext(smoke ? args[1] : null);
             var uiFailed = false;
             ThreadExceptionEventHandler handler = async (_, e) =>
             {

@@ -148,7 +148,7 @@ internal static class Tests
             });
             Run("settings migration preserves unknown fields", () =>
             {
-                var directory = Path.Combine(Path.GetTempPath(), "CodexUsageNotch-tests-" + Guid.NewGuid());
+                var directory = Path.Combine(Path.GetTempPath(), "AIUsageOverview-tests-" + Guid.NewGuid());
                 Directory.CreateDirectory(directory);
                 var path = Path.Combine(directory, "settings.json");
                 var previousTemporaryFile = path + ".tmp";
@@ -157,8 +157,10 @@ internal static class Tests
                     File.WriteAllText(path, "{\"taskbarUsageRingEnabled\":true,\"futurePreference\":42}");
                     var preferences = new UserPreferences(path); preferences.Load();
                     Check(preferences.RingEnabled && preferences.StripVisible && preferences.StripPosition == 0.5 && preferences.StripWidth == 210 &&
+                        !preferences.StripDesktopOnly && preferences.StripHoverDelay == UserPreferences.DefaultStripHoverDelay &&
                         preferences.HiddenProviders.Count == 0 && !preferences.DarkTheme && preferences.TextSizePercent == 100);
                     preferences.StripVisible = false; preferences.StripPosition = 0.37; preferences.StripWidth = 330;
+                    preferences.StripDesktopOnly = true; preferences.StripHoverDelay = 0;
                     preferences.DarkTheme = true; preferences.TextSizePercent = 175;
                     preferences.HiddenProviders.Add(ClaudeUsageProvider.ProviderId);
                     preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z");
@@ -168,15 +170,17 @@ internal static class Tests
                     Check(File.ReadAllText(previousTemporaryFile) == "previous save" && Directory.GetFiles(directory).Length == 2);
                     var next = new UserPreferences(path); next.Load();
                     Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 && next.StripWidth == 330 &&
+                        next.StripDesktopOnly && next.StripHoverDelay == 0 &&
                         next.DarkTheme && next.TextSizePercent == 175 &&
                         next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc &&
                         next.HiddenProviders.SetEquals([ClaudeUsageProvider.ProviderId]));
                     Check(File.ReadAllText(path).Contains("futurePreference"));
                     File.WriteAllText(path, "{\"stripAlignment\":\"Right\"}");
                     var legacy = new UserPreferences(path); legacy.Load(); Check(legacy.StripPosition == 1);
-                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\",\"stripWidth\":900,\"darkTheme\":\"yes\",\"textSizePercent\":300}");
+                    File.WriteAllText(path, "{\"stripAlignment\":\"Unrecognized\",\"stripWidth\":900,\"stripHoverDelayMs\":-1,\"darkTheme\":\"yes\",\"textSizePercent\":300}");
                     var invalid = new UserPreferences(path); invalid.Load();
                     Check(invalid.StripPosition == 0.5 && invalid.StripWidth == 210 && !invalid.DarkTheme && invalid.TextSizePercent == 100);
+                    Check(invalid.StripHoverDelay == UserPreferences.DefaultStripHoverDelay);
                     File.WriteAllText(path, "corrupt"); var corrupt = new UserPreferences(path); corrupt.Load(); Check(corrupt.StripVisible && !corrupt.RingEnabled);
                 }
                 finally { File.Delete(previousTemporaryFile); File.Delete(path); Directory.Delete(directory); }
@@ -375,7 +379,7 @@ internal static class Tests
                 Check(AppVersion.Display(new Version(1, 2, 6, 0)) == "1.2.6" &&
                     AppVersion.Display(new Version(1, 2, 6, 1)) == "1.2.6.1");
             });
-            Run("v2 manifests match the edition and retain the verified download metadata", () =>
+            Run("canonical release assets match the edition and retain verified download metadata", () =>
             {
                 const string tag = "v2.0.1";
                 const string url = "https://github.com/pHorvat/AI-Usage-Overview/releases/download/" + tag + "/";
@@ -384,15 +388,10 @@ internal static class Tests
                 {
                     tag_name = tag,
                     html_url = "https://example.invalid/release-page",
-                    assets = new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe", "AIUsageOverview.exe", "AIUsageOverview-lite.exe" }
+                    assets = new[] { "AIUsageOverview.exe", "AIUsageOverview-lite.exe" }
                         .Select(name => new { name, browser_download_url = url + name, digest = "sha256:" + new string('a', 64) })
                 });
                 using var document = JsonDocument.Parse(payload);
-                foreach (var legacy in new[] { "CodexUsageNotch.exe", "CodexUsageNotch-lite.exe" })
-                {
-                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 0))?.AssetName == legacy);
-                    Check(ReleaseUpdater.Parse(document.RootElement, legacy, new Version(1, 2, 6, 2))?.AssetName == legacy);
-                }
                 foreach (var edition in Enum.GetValues<ReleaseEdition>())
                 {
                     var canonical = ReleaseUpdater.AssetName(edition);

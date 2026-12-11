@@ -17,14 +17,13 @@ internal static class ReleaseUpdater
     private static readonly HttpClient Client = CreateClient();
     private static readonly HttpClient DownloadClient = new();
     private static readonly string[] LegacyNames = ["CodexUsageNotch.exe", "CodexUsageNotch-lite.exe"];
-    public static bool IsLegacyName(string executable) => LegacyNames.Contains(Path.GetFileName(executable), StringComparer.OrdinalIgnoreCase);
     internal static ReleaseEdition InstalledEdition => typeof(ReleaseUpdater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Any(attribute => attribute.Key == "UsageOverviewEdition" && attribute.Value == "Portable") ? ReleaseEdition.Portable : ReleaseEdition.Lite;
     internal static string AssetName(ReleaseEdition edition) => edition == ReleaseEdition.Lite ? "AIUsageOverview-lite.exe" : "AIUsageOverview.exe";
 
     [UnconditionalSuppressMessage("SingleFile", "IL3000", Justification = "An empty assembly location identifies a single-file release.")]
-    internal static string? InPlaceExecutable() => string.IsNullOrEmpty(typeof(ReleaseUpdater).Assembly.Location)
-        ? Environment.ProcessPath : null;
+    internal static string? InPlaceExecutable() => string.IsNullOrEmpty(typeof(ReleaseUpdater).Assembly.Location) &&
+        !LegacyNames.Contains(Path.GetFileName(Environment.ProcessPath), StringComparer.OrdinalIgnoreCase) ? Environment.ProcessPath : null;
 
     private static HttpClient CreateClient()
     {

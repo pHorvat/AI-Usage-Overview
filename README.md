@@ -47,7 +47,7 @@ The default setup edits the user-level Claude Code settings file. If a project o
 | Click the top strip | Open the interactive card |
 | Drag the top strip | Move it along the top edge |
 | Press Escape or click elsewhere | Close the card |
-| Right-click the tray icon | Refresh, manage tools, move or hide the strip, toggle the ring, open the Startup folder or Windows startup settings, or exit |
+| Right-click the tray icon | Refresh, manage tools, move or hide the strip, switch the strip to desktop-only, toggle the ring, open the Startup folder or Windows startup settings, or exit |
 
 The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and has an orange starburst badge, card accents, and strip segment. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
@@ -57,17 +57,19 @@ In **Settings → Display**, use **Dark theme** and **Text size** to adjust the 
 
 Use **Strip width** in the same section to set a preferred width from 120 to 420 px at 100% Windows scaling. The default is 210 px. The strip narrows automatically on smaller displays and keeps its position along the top edge. Use **Move top indicator** in **Settings → Display** to change that position.
 
+Use **Top bar hover delay** in **Settings → Display** to set how long the pointer must stay on the strip before the preview appears. The default is 850 ms. Set it to 0 ms for an immediate preview. To show the strip only while the Windows desktop is in the foreground, turn on **Show top indicator on desktop only** in the tray menu.
+
 ![Codex-only card in light mode](Assets/usage-card-light.png)
 
 [Codex-only card in dark mode](Assets/usage-card-dark.png)
 
-## Upgrade from Codex Usage Notch
+## Updates and upgrades
 
 The app checks for new versions. In a release build, accept the prompt to download and install the matching edition. The app verifies the download, replaces the executable in place, and restarts. If the new version fails to start, the updater attempts to restore the previous executable. Keeping the same filename and location preserves existing shortcuts and Windows startup entries.
 
 If your copy opens GitHub Releases, download the matching edition and exit the running app through the tray before replacing its executable. Once you’re running a release with in-app updates, future updates can install from the prompt.
 
-GitHub Releases includes `CodexUsageNotch.exe` and `CodexUsageNotch-lite.exe` for compatibility with older versions. If you switch to a renamed executable, update your shortcuts and manage any old startup entry in Windows. The app imports your existing display preferences on first launch.
+To move from a legacy executable name, exit the running copy from its tray menu and download `AIUsageOverview.exe` from GitHub Releases. Point any shortcuts you use to the new executable, including any shortcut you manage in the Startup folder. The app imports your existing display preferences on first launch.
 
 ## Data and privacy
 
@@ -106,7 +108,7 @@ Core tests use local fixtures, including a real Windows PowerShell invocation wi
 .\build\clean.bat -WhatIf
 ```
 
-The release build writes the canonical executables to the project root. Use staging and promotion to build while the app is running. The CI pipeline runs checks on pull requests and publishes tagged stable releases from the exact version commit. It packages and verifies both canonical executables plus the two legacy aliases before publishing. After a push to main, the version workflow increments the patch number and publishes a three-part tag such as `v2.0.1` so the 1.2.6 updater can discover it. The CI workflow can be rerun with an existing `release_tag` after a release build failure.
+The release build writes `AIUsageOverview.exe` and `AIUsageOverview-lite.exe` to the project root. Use staging and promotion to build while the app is running. The CI pipeline runs checks on pull requests and publishes tagged stable releases from the exact version commit. It verifies both executables before publishing. After a push to main, the version workflow increments the patch number and publishes a three-part tag. The CI workflow can be rerun with an existing `release_tag` after a release build failure.
 
 | Path | Responsibility |
 | --- | --- |

@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace AIUsageOverview;
 
-internal sealed class NotchApplicationContext : ApplicationContext
+internal sealed class UsageApplicationContext : ApplicationContext
 {
     private readonly Control _dispatch = new();
     private readonly StripForm _strip = new();
@@ -11,11 +11,13 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly TrayHost _tray = new();
     private readonly ContextMenuStrip _menu = new();
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
+    private readonly System.Windows.Forms.Timer _desktopWatch = new() { Interval = 125 };
     private readonly UserPreferences _preferences;
     private readonly UsageProviders _providers = new();
     private readonly ClaudeSetup _claude;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
+    private readonly ToolStripMenuItem _desktopOnly = new("Show top indicator on desktop only");
     private readonly ToolStripMenuItem _ring = new("Tray usage ring");
     private readonly ToolStripMenuItem _startupFolder = new("Open Startup folder…");
     private readonly ToolStripMenuItem _startup = new("Windows startup settings…");
@@ -26,11 +28,12 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _codexToggle = new("Enable Codex");
     private readonly ToolStripMenuItem _claudeToggle = new("Set up Claude Code");
     private readonly ToolStripMenuItem _exitItem = new("Exit");
-    private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(NotchApplicationContext).Assembly.GetName().Version)}");
+    private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(UsageApplicationContext).Assembly.GetName().Version)}");
     private readonly string? _smokeReport;
     private readonly Func<CodexUsageClient> _clientFactory;
     private readonly Func<Version, CancellationToken, Task<ReleaseUpdate?>> _checkForUpdate;
     private readonly Func<Rectangle> _trayBounds;
+    private readonly Func<bool> _desktopIsForeground;
     private PositionDialog? _positionDialog;
     private SettingsDialog? _settingsDialog;
     private DiagnosticsDialog? _diagnosticsDialog;
@@ -45,14 +48,15 @@ internal sealed class NotchApplicationContext : ApplicationContext
     private string? _iconKey;
     internal IUsageProvider? FindProvider(string id) => _providers.Find(id);
 
-    public NotchApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null,
+    public UsageApplicationContext(string? smokeReport = null, Func<CodexUsageClient>? clientFactory = null, Func<Rectangle>? trayBounds = null,
         UserPreferences? preferences = null, ClaudeSetup? claude = null,
-        Func<Version, CancellationToken, Task<ReleaseUpdate?>>? checkForUpdate = null)
+        Func<Version, CancellationToken, Task<ReleaseUpdate?>>? checkForUpdate = null, Func<bool>? desktopIsForeground = null)
     {
         _smokeReport = smokeReport;
         _clientFactory = clientFactory ?? (() => new CodexUsageClient());
         _checkForUpdate = checkForUpdate ?? ReleaseUpdater.CheckAsync;
         _trayBounds = trayBounds ?? _tray.IconBounds;
+        _desktopIsForeground = desktopIsForeground ?? DesktopWindow.IsDesktopForeground;
         _preferences = preferences ?? new UserPreferences();
         _claude = claude ?? new ClaudeSetup();
         _dispatch.CreateControl();
@@ -60,14 +64,16 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _theme = AppTheme.FromPreferences(_preferences);
         if (smokeReport is null)
         {
-            _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find()) ||
-                ReleaseUpdater.IsLegacyName(Application.ExecutablePath) ? [CodexUsageProvider.ProviderId] : [];
+            _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find())
+                ? [CodexUsageProvider.ProviderId] : [];
             if (_preferences.EnabledProviders.Contains(CodexUsageProvider.ProviderId)) EnableCodex();
             if (_preferences.EnabledProviders.Contains(ClaudeUsageProvider.ProviderId)) EnableClaude();
         }
         _providers.Changed += Present;
         _visibility.Checked = _preferences.StripVisible;
+        _desktopOnly.Checked = _preferences.StripDesktopOnly;
         _strip.LogicalWidth = _preferences.StripWidth;
+        _strip.HoverDelay = _preferences.StripHoverDelay;
         _strip.Position = _preferences.StripPosition;
         _ring.Checked = _preferences.RingEnabled;
         _refresh.Click += (_, _) => StartRefresh();
@@ -80,9 +86,16 @@ internal sealed class NotchApplicationContext : ApplicationContext
         {
             _preferences.StripVisible = !_preferences.StripVisible;
             _visibility.Checked = _preferences.StripVisible;
-            if (_preferences.StripVisible) { _strip.Reposition(); _strip.Show(); _strip.RestoreTopMost(); } else _strip.Hide();
+            UpdateStripVisibility();
             SavePreferences();
             PresentSettings();
+        };
+        _desktopOnly.Click += (_, _) =>
+        {
+            _preferences.StripDesktopOnly = !_preferences.StripDesktopOnly;
+            _desktopOnly.Checked = _preferences.StripDesktopOnly;
+            UpdateStripVisibility();
+            SavePreferences();
         };
         _ring.Click += (_, _) => { _preferences.RingEnabled = !_preferences.RingEnabled; _ring.Checked = _preferences.RingEnabled; SavePreferences(); Present(); };
         _startupFolder.Click += (_, _) => OpenExternal(
@@ -91,7 +104,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _startup.Click += (_, _) => OpenExternal("ms-settings:startupapps", "startup-settings-open",
             "Open Windows Settings, then choose Apps and Startup.");
         _exitItem.Click += async (_, _) => await ExitAsync();
-        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _ring, _startupFolder, _startup,
+        _menu.Items.AddRange([_refresh, _move, _connect, _manage, new ToolStripSeparator(), _visibility, _desktopOnly, _ring, _startupFolder, _startup,
             new ToolStripSeparator(), _version, _exitItem]);
         _menu.Closed += (_, _) => _tray.ReturnFocus();
         _tray.Selected += () =>
@@ -123,7 +136,8 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _strip.PositionChanged += SetStripPosition;
         _theme.Apply(_menu);
         _strip.Present(_views, _theme);
-        if (_preferences.StripVisible) _strip.Show();
+        _desktopWatch.Tick += (_, _) => UpdateStripVisibility();
+        UpdateStripVisibility();
         _tick.Tick += (_, _) => Tick(); _tick.Start();
         Present();
         _dispatch.BeginInvoke(new Action(() =>
@@ -166,7 +180,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _settingsDialog?.PresentUpdateCheck(_updateInProgress, _updateStatus);
         try
         {
-            var installed = typeof(NotchApplicationContext).Assembly.GetName().Version ?? new Version(0, 0, 0);
+            var installed = typeof(UsageApplicationContext).Assembly.GetName().Version ?? new Version(0, 0, 0);
             var update = await _checkForUpdate(installed, _shutdown.Token);
             if (_exit) return;
             _preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
@@ -281,6 +295,35 @@ internal sealed class NotchApplicationContext : ApplicationContext
         PresentSettings();
         SavePreferences();
     }
+
+    private void SetStripHoverDelay(int delay)
+    {
+        if (_exit || _preferences.StripHoverDelay == delay) return;
+        _strip.HoverDelay = delay;
+        _preferences.StripHoverDelay = _strip.HoverDelay;
+        PresentSettings();
+        SavePreferences();
+    }
+
+    private void UpdateStripVisibility()
+    {
+        var watchDesktop = _preferences.StripVisible && _preferences.StripDesktopOnly;
+        _desktopWatch.Enabled = watchDesktop;
+        var visible = _positionDialog is not null || (_preferences.StripVisible &&
+            (!watchDesktop || _popup is { IsActive: true, AnchoredToStrip: true } || _desktopIsForeground()));
+        if (visible == _strip.Visible) return;
+        if (visible)
+        {
+            _strip.Reposition();
+            _strip.Show();
+            _strip.RestoreTopMost();
+        }
+        else
+        {
+            if (_popup is { AnchoredToStrip: true }) _popup.Dismiss();
+            _strip.Hide();
+        }
+    }
     private void OpenSettingsDialog()
     {
         if (_exit || _positionDialog is not null) return;
@@ -299,6 +342,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         dialog.ProviderVisibilityChanged += SetProviderVisibility;
         dialog.AppearanceChanged += SetAppearance;
         dialog.StripWidthChanged += SetStripWidth;
+        dialog.HoverDelayChanged += SetStripHoverDelay;
         dialog.UpdateCheckRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
         dialog.DiagnosticsRequested += OpenDiagnosticsDialog;
         dialog.PresentUpdateCheck(_updateInProgress, _updateStatus);
@@ -354,12 +398,10 @@ internal sealed class NotchApplicationContext : ApplicationContext
         if (_exit || _positionDialog is not null) return;
         _popup?.Dismiss(); _menu.Close();
         var originalPosition = _strip.Position;
-        var wasVisible = _strip.Visible;
-        if (!wasVisible) _strip.Show();
-        _strip.RestoreTopMost();
         var work = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
         using var dialog = new PositionDialog(originalPosition, work.Width - _strip.Width, _theme);
         _positionDialog = dialog;
+        UpdateStripVisibility();
         dialog.PositionPreviewed += position => _strip.Position = position;
         try
         {
@@ -369,7 +411,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
         finally
         {
             _positionDialog = null;
-            if (!wasVisible) _strip.Hide();
+            if (!_exit) UpdateStripVisibility();
         }
     }
     private void Post(Action action)
@@ -540,19 +582,19 @@ internal sealed class NotchApplicationContext : ApplicationContext
         _positionDialog?.UpdateTheme(_theme);
         _settingsDialog?.UpdateTheme(_theme);
         _diagnosticsDialog?.UpdateTheme(_theme);
-        _strip.Reposition(); _strip.RestoreTopMost(); Present();
+        _strip.Reposition(); UpdateStripVisibility(); _strip.RestoreTopMost(); Present();
     }
     private void OnResumed()
     {
         if (_exit) return;
-        _strip.RestoreTopMost();
+        UpdateStripVisibility(); _strip.RestoreTopMost();
         _providers.Resume();
         Present();
     }
     internal async Task ExitAsync()
     {
         if (_exit) return;
-        _exit = true; _tick.Stop(); _shutdown.Cancel();
+        _exit = true; _tick.Stop(); _desktopWatch.Stop(); _shutdown.Cancel();
         _popup?.Dismiss(); _strip.Hide(); _menu.Close();
         _positionDialog?.Close();
         _diagnosticsDialog?.Close();
@@ -570,7 +612,7 @@ internal sealed class NotchApplicationContext : ApplicationContext
             _providers.Abort();
             _diagnosticsDialog?.Close();
             _settingsDialog?.Close();
-            _tick.Dispose(); _popup?.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
+            _tick.Dispose(); _desktopWatch.Dispose(); _popup?.Dispose(); _strip.Dispose(); _menu.Dispose(); _tray.Dispose(); _dispatch.Dispose();
             _shutdown.Dispose();
         }
         base.Dispose(disposing);

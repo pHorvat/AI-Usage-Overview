@@ -9,8 +9,8 @@ $projectVersion = ([xml](Get-Content -LiteralPath $projectFile -Raw)).Project.Pr
 $stagingRoot = Join-Path $PSScriptRoot 'staging'
 $manifestPath = Join-Path $stagingRoot 'release.json'
 $editions = @(
-    @{ Name = 'AIUsageOverview'; LegacyName = 'CodexUsageNotch.exe'; Folder = 'portable'; Edition = 'Portable'; SelfContained = 'true' },
-    @{ Name = 'AIUsageOverview-lite'; LegacyName = 'CodexUsageNotch-lite.exe'; Folder = 'lite'; Edition = 'Lite'; SelfContained = 'false' }
+    @{ Name = 'AIUsageOverview'; Folder = 'portable'; Edition = 'Portable'; SelfContained = 'true' },
+    @{ Name = 'AIUsageOverview-lite'; Folder = 'lite'; Edition = 'Lite'; SelfContained = 'false' }
 )
 
 function Invoke-Dotnet([string[]]$Arguments) {
@@ -29,7 +29,7 @@ if (-not $PromoteOnly) {
             '-p:PublishSingleFile=true', ('-p:AssemblyName=' + $edition.Name), ('-p:UsageOverviewEdition=' + $edition.Edition), '-o', $folder)
         $executable = Join-Path $folder ($edition.Name + '.exe')
         $artifacts += @{
-            Name = $edition.Name + '.exe'; LegacyName = $edition.LegacyName; Edition = $edition.Edition
+            Name = $edition.Name + '.exe'; Edition = $edition.Edition
             Source = $executable; SHA256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash
         }
     }
@@ -42,7 +42,8 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.Version -ne $projectVersion) { throw 'Staged release version differs from the project. Stage again before promotion.' }
 if ($manifest.Artifacts.Count -ne 2 -or ($manifest.Artifacts.Name | Select-Object -Unique).Count -ne 2) { throw 'Expected exactly two built editions.' }
 foreach ($edition in $editions) {
-    if (Get-Process -Name $edition.Name -ErrorAction SilentlyContinue) {
+    $target = Join-Path $projectRoot ($edition.Name + '.exe')
+    if (Get-Process -Name $edition.Name -ErrorAction SilentlyContinue | Where-Object Path -EQ $target) {
         throw 'Exit AI Usage Overview from its tray menu, then run build-release.ps1 -PromoteOnly. The staged releases are already built.'
     }
 }

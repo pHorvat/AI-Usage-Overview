@@ -15,9 +15,11 @@ internal sealed partial class SettingsDialog : Window
     private double _textScale = 1;
     private int _textSizePercent = UserPreferences.MinimumTextSize;
     private int _stripWidth = UserPreferences.DefaultStripWidth;
+    private int _hoverDelay = UserPreferences.DefaultStripHoverDelay;
     public event Action<string, bool>? ProviderVisibilityChanged;
     public event Action<bool, int>? AppearanceChanged;
     public event Action<int>? StripWidthChanged;
+    public event Action<int>? HoverDelayChanged;
     public event Action? UpdateCheckRequested;
     public event Action? DiagnosticsRequested;
 
@@ -62,6 +64,8 @@ internal sealed partial class SettingsDialog : Window
         IncreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent + UserPreferences.TextSizeStep);
         DecreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth - UserPreferences.StripWidthStep);
         IncreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth + UserPreferences.StripWidthStep);
+        DecreaseHoverDelay.Click += (_, _) => ChangeHoverDelay(_hoverDelay - UserPreferences.StripHoverDelayStep);
+        IncreaseHoverDelay.Click += (_, _) => ChangeHoverDelay(_hoverDelay + UserPreferences.StripHoverDelayStep);
     }
 
     private void ChangeAppearance(int percent) => AppearanceChanged?.Invoke(DarkTheme.IsChecked == true,
@@ -69,6 +73,9 @@ internal sealed partial class SettingsDialog : Window
 
     private void ChangeStripWidth(int width) => StripWidthChanged?.Invoke(
         Math.Clamp(width, UserPreferences.MinimumStripWidth, UserPreferences.MaximumStripWidth));
+
+    private void ChangeHoverDelay(int delay) => HoverDelayChanged?.Invoke(
+        Math.Clamp(delay, 0, UserPreferences.MaximumStripHoverDelay));
 
     private void Bind(ToolStripMenuItem item, ButtonBase control)
     {
@@ -96,6 +103,10 @@ internal sealed partial class SettingsDialog : Window
         DecreaseStripWidth.IsEnabled = _stripWidth > UserPreferences.MinimumStripWidth;
         IncreaseStripWidth.IsEnabled = _stripWidth < UserPreferences.MaximumStripWidth;
         PresentValue(StripWidthValue, $"{_stripWidth} px");
+        _hoverDelay = preferences.StripHoverDelay;
+        DecreaseHoverDelay.IsEnabled = _hoverDelay > 0;
+        IncreaseHoverDelay.IsEnabled = _hoverDelay < UserPreferences.MaximumStripHoverDelay;
+        PresentValue(HoverDelayValue, $"{_hoverDelay} ms");
     }
 
     private static void PresentValue(TextBlock field, string value)

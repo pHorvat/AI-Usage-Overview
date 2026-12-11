@@ -8,7 +8,7 @@ $match = [regex]::Match($content, $pattern)
 if (-not $match.Success -or [regex]::Matches($content, '<Version>').Count -ne 1) {
     throw 'Expected one numeric Version element in the project file.'
 }
-# The 1.2.6 updater only accepts three-component release tags.
+# Stable releases use three-component version tags.
 $patch = [int]$match.Groups[3].Value
 if ($patch -ge 65534) { throw 'The patch version has reached its limit. Increase the major or minor version.' }
 $next = '{0}.{1}.{2}' -f $match.Groups[1].Value, $match.Groups[2].Value, ($patch + 1)

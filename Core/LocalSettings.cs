@@ -13,6 +13,9 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     public const int DefaultStripWidth = 210;
     public const int MaximumStripWidth = 420;
     public const int StripWidthStep = 30;
+    public const int DefaultStripHoverDelay = 850;
+    public const int MaximumStripHoverDelay = 5000;
+    public const int StripHoverDelayStep = 50;
 
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIUsageOverview");
     public static string LegacyDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
@@ -22,6 +25,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     private JsonObject _data = new();
     public bool RingEnabled { get; set; }
     public bool StripVisible { get; set; } = true;
+    public bool StripDesktopOnly { get; set; }
+    public int StripHoverDelay { get; set; } = DefaultStripHoverDelay;
     public double StripPosition { get; set; } = 0.5;
     public int StripWidth { get; set; } = DefaultStripWidth;
     public bool DarkTheme { get; set; }
@@ -47,6 +52,9 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             _data = JsonNode.Parse(File.ReadAllText(source)) as JsonObject ?? new();
             RingEnabled = ReadBool("taskbarUsageRingEnabled", false);
             StripVisible = ReadBool("stripVisible", true);
+            StripDesktopOnly = ReadBool("stripDesktopOnly", false);
+            StripHoverDelay = _data["stripHoverDelayMs"] is JsonValue delay && delay.TryGetValue<int>(out var milliseconds) &&
+                milliseconds is >= 0 and <= MaximumStripHoverDelay ? milliseconds : DefaultStripHoverDelay;
             StripWidth = _data["stripWidth"] is JsonValue stripWidth && stripWidth.TryGetValue<int>(out var width) &&
                 width is >= MinimumStripWidth and <= MaximumStripWidth && (width - MinimumStripWidth) % StripWidthStep == 0
                 ? width : DefaultStripWidth;
@@ -86,6 +94,8 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
             _data["taskbarUsageRingEnabled"] = RingEnabled;
             _data["stripVisible"] = StripVisible;
+            _data["stripDesktopOnly"] = StripDesktopOnly;
+            _data["stripHoverDelayMs"] = StripHoverDelay;
             _data["stripPosition"] = StripPosition;
             _data["stripWidth"] = StripWidth;
             _data["darkTheme"] = DarkTheme;

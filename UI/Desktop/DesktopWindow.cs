@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using IWin32Window = System.Windows.Forms.IWin32Window;
@@ -13,6 +14,22 @@ internal static class DesktopWindow
     private const uint KeepZOrderAndFocus = 0x0014;
 
     public static IntPtr Handle(Window window) => new WindowInteropHelper(window).EnsureHandle();
+
+    public static bool IsDesktopForeground()
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return false;
+        var shell = GetShellWindow();
+        if (foreground == shell || foreground == GetDesktopWindow()) return true;
+        if (shell == IntPtr.Zero) return false;
+
+        // Explorer can give focus to a separate desktop host after Show Desktop.
+        GetWindowThreadProcessId(shell, out var shellProcess);
+        GetWindowThreadProcessId(foreground, out var foregroundProcess);
+        if (foregroundProcess == 0 || foregroundProcess != shellProcess) return false;
+        var name = new StringBuilder(32);
+        return GetClassName(foreground, name, name.Capacity) != 0 && name.ToString() is "Progman" or "WorkerW";
+    }
 
     public static IWin32Window? Owner(Window? window) =>
         window is null ? null : new HandleOwner(Handle(window));
@@ -47,6 +64,11 @@ internal static class DesktopWindow
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int maximum);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect bounds);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);

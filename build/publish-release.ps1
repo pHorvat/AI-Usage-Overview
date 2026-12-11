@@ -7,7 +7,7 @@ $repository = 'pHorvat/AI-Usage-Overview'
 $staging = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'staging'))
 $manifest = Get-Content -LiteralPath (Join-Path $staging 'release.json') -Raw | ConvertFrom-Json
 if ($Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
-    throw 'Stable release tags must use three version components so the 1.2.6 updater can discover them.'
+    throw 'Stable release tags must use three version components.'
 }
 if ($Tag -cne "v$($manifest.Version)") {
     throw 'The release tag must match the staged project version.'
@@ -18,12 +18,9 @@ if (!$PrepareOnly) {
     if (!$tagCommit -or $repositoryHead -ne $tagCommit) { throw 'Release assets must be built from their version tag.' }
 }
 
-$expectedAliases = @{
-    'AIUsageOverview.exe' = 'CodexUsageNotch.exe'
-    'AIUsageOverview-lite.exe' = 'CodexUsageNotch-lite.exe'
-}
-if ($manifest.Artifacts.Count -ne $expectedAliases.Count -or
-    @($manifest.Artifacts.Name | Select-Object -Unique).Count -ne $expectedAliases.Count) {
+$expectedNames = @('AIUsageOverview.exe', 'AIUsageOverview-lite.exe')
+if ($manifest.Artifacts.Count -ne $expectedNames.Count -or
+    @($manifest.Artifacts.Name | Select-Object -Unique).Count -ne $expectedNames.Count) {
     throw 'Expected both canonical editions.'
 }
 $assetDirectory = Join-Path $staging 'assets'
@@ -31,8 +28,8 @@ New-Item -ItemType Directory -Path $assetDirectory -Force | Out-Null
 $paths = @()
 $digests = @{}
 foreach ($artifact in $manifest.Artifacts) {
-    $alias = $expectedAliases[$artifact.Name]
-    if (!$alias -or $alias -cne $artifact.LegacyName) { throw 'Unexpected release asset name.' }
+    $name = $artifact.Name
+    if ($name -cnotin $expectedNames) { throw 'Unexpected release asset name.' }
     $source = [IO.Path]::GetFullPath($artifact.Source)
     if (!$source.StartsWith($staging + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
         (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $artifact.SHA256) {
@@ -44,15 +41,13 @@ foreach ($artifact in $manifest.Artifacts) {
         $binaryVersion.Build -ne $expectedVersion.Build -or $binaryVersion.Revision -ne [Math]::Max(0, $expectedVersion.Revision)) {
         throw 'A staged executable has the wrong version.'
     }
-    foreach ($name in @($artifact.Name, $alias)) {
-        $path = Join-Path $assetDirectory $name
-        Copy-Item -LiteralPath $source -Destination $path -Force
-        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $artifact.SHA256) { throw "Copy verification failed for $name." }
-        $paths += $path
-        $digests[$name] = "sha256:$($artifact.SHA256.ToLowerInvariant())"
-    }
+    $path = Join-Path $assetDirectory $name
+    Copy-Item -LiteralPath $source -Destination $path -Force
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $artifact.SHA256) { throw "Copy verification failed for $name." }
+    $paths += $path
+    $digests[$name] = "sha256:$($artifact.SHA256.ToLowerInvariant())"
 }
-if ($PrepareOnly) { Write-Output "Verified four release assets for $Tag."; return }
+if ($PrepareOnly) { Write-Output "Verified $($paths.Count) release assets for $Tag."; return }
 
 function Invoke-Gh([string[]]$Arguments) {
     $result = & gh @Arguments
@@ -66,17 +61,13 @@ function Read-Release([string]$Ref) {
 
 function Confirm-ReleaseAssets($Release, [switch]$MatchBuild) {
     if ($Release.tag_name -cne $Tag -or $Release.prerelease) { throw 'Unexpected release metadata.' }
-    $reported = @{}
+    if ($Release.assets.Count -ne $expectedNames.Count) { throw 'Unexpected number of published assets.' }
     foreach ($name in $digests.Keys) {
         $asset = @($Release.assets | Where-Object name -CEQ $name)
         if ($asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
             ($MatchBuild -and $asset[0].digest -cne $digests[$name])) {
             throw "Published asset failed digest verification for $name."
         }
-        $reported[$name] = $asset[0].digest
-    }
-    foreach ($name in $expectedAliases.Keys) {
-        if ($reported[$name] -cne $reported[$expectedAliases[$name]]) { throw "Legacy alias differs from $name." }
     }
 }
 

@@ -73,6 +73,17 @@
                                 </StackPanel>
                                 <TextBlock Text="Strip width" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
+                            <DockPanel Margin="0,4,0,2">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                    <Button x:Name="DecreaseHoverDelay" Content="−" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Decrease top bar hover delay" ToolTip="Decrease top bar hover delay" />
+                                    <TextBlock x:Name="HoverDelayValue" VerticalAlignment="Center" Margin="8,0"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <Button x:Name="IncreaseHoverDelay" Content="+" Style="{DynamicResource Action}"
+                                            AutomationProperties.Name="Increase top bar hover delay" ToolTip="Increase top bar hover delay" />
+                                </StackPanel>
+                                <TextBlock Text="Top bar hover delay" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
                             <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
                             <CheckBox x:Name="DarkTheme" Content="Dark theme" Style="{DynamicResource Switch}" />
                             <DockPanel Margin="0,4,0,2">
