@@ -28,8 +28,17 @@
                 BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="11">
             <StackPanel>
                 <DockPanel>
-                    <Ellipse x:Name="StatusDot" DockPanel.Dock="Right" Width="6" Height="6"
-                             Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <Button x:Name="ToggleStats" DockPanel.Dock="Right" Visibility="Collapsed"
+                            Style="{DynamicResource Action}" Margin="6,0,0,0" Padding="8,3"
+                            BorderBrush="{DynamicResource Accent}" Foreground="{DynamicResource Accent}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{DynamicResource LineIcon}" Data="{DynamicResource ChartIcon}"
+                                  Stroke="{DynamicResource Accent}" StrokeThickness="1.8" />
+                            <TextBlock Text="Stats" Margin="6,0" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Path x:Name="StatsChevron" Style="{DynamicResource LineIcon}" Width="10" Height="7"
+                                  Stroke="{DynamicResource Accent}" StrokeThickness="1.6" />
+                        </StackPanel>
+                    </Button>
                     <Border x:Name="ProviderBadge" DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="7" Margin="0,0,7,0"
                             Background="{DynamicResource ProviderBadgeFill}" BorderBrush="{DynamicResource ProviderBadgeStroke}"
                             BorderThickness="1">
@@ -65,6 +74,8 @@
                     </Grid>
                     <ProgressBar x:Name="PrimaryMeter" Style="{DynamicResource Meter}" Margin="0,6,0,0" />
                     <DockPanel x:Name="PrimaryResetLine" Margin="0,5,0,0">
+                        <TextBlock x:Name="PrimaryStats" DockPanel.Dock="Right" Margin="8,0,0,0"
+                                   FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
                         <Path DockPanel.Dock="Left" Style="{DynamicResource LineIcon}" Data="{DynamicResource ResetIcon}"
                               Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,0,5,0" />
                         <TextBlock x:Name="PrimaryReset" Foreground="{DynamicResource MutedInk}"
@@ -100,10 +111,12 @@
                                     </Grid>
                                     <ProgressBar Style="{DynamicResource Meter}" Height="4" Margin="0,5,0,0"
                                                  Value="{Binding Remaining}" Foreground="{Binding Color}" AutomationProperties.Name="{Binding Label}" />
-                                    <DockPanel Margin="0,5,0,0" Visibility="{Binding ResetVisibility}">
-                                        <Path DockPanel.Dock="Left" Style="{DynamicResource LineIcon}" Data="{DynamicResource ResetIcon}"
-                                              Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,0,5,0" />
-                                        <TextBlock Text="{Binding Reset}" TextWrapping="Wrap" FontSize="{DynamicResource SmallText}"
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Stats}" Visibility="{Binding StatsVisibility}"
+                                                   Margin="8,5,0,0" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
+                                        <Path DockPanel.Dock="Left" Visibility="{Binding ResetVisibility}" Style="{DynamicResource LineIcon}" Data="{DynamicResource ResetIcon}"
+                                              Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,5,5,0" />
+                                        <TextBlock Text="{Binding Reset}" Visibility="{Binding ResetVisibility}" Margin="0,5,0,0" TextWrapping="Wrap" FontSize="{DynamicResource SmallText}"
                                                    Foreground="{DynamicResource MutedInk}" />
                                     </DockPanel>
                                 </StackPanel>

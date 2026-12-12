@@ -55,6 +55,7 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
     public string Name => "Claude Code";
     public event Action? Changed;
     private ClaudeReport? _report;
+    private readonly UsageHistory _history = new();
     private DateTimeOffset _nextCheck;
     private bool _disposed;
 
@@ -78,13 +79,16 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
         {
             var report = ClaudeReport.Read(setup.ReportPath, DateTimeOffset.UtcNow);
             if (_report is { } known && report.ReportedAt <= known.ReportedAt) return;
-            _report = report;
+            foreach (var window in report.Windows)
+                _history.Observe(window.Id, window.Reading, report.ReportedAt);
+            _report = report with { Windows = report.Windows.Select(_history.Attach).ToArray() };
             Changed?.Invoke();
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             if (_report is null) return;
             _report = null;
+            _history.Clear();
             Changed?.Invoke();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)

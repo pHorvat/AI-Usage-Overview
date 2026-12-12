@@ -1,0 +1,93 @@
+<UserControl x:Class="AIUsageOverview.StatisticsPanel" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:AIUsageOverview" Focusable="False">
+    <UserControl.Resources>
+        <DataTemplate x:Key="MetricRow">
+            <Grid Margin="0,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" Foreground="{DynamicResource MutedInk}" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding Value}" Margin="8,0,0,0"
+                           Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="Summary">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Remaining}" Margin="6,0,0,0"
+                               FontSize="{DynamicResource TitleText}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+                <TextBlock Text="{Binding Headline}" Margin="0,9,0,2" FontWeight="SemiBold"
+                           FontSize="{DynamicResource TitleText}" Foreground="{Binding Ink}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Explanation}" Foreground="{DynamicResource MutedInk}" TextWrapping="Wrap" />
+                <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,5,0,0">
+                    <ItemsControl ItemsSource="{Binding Metrics}" ItemTemplate="{StaticResource MetricRow}" Focusable="False" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HistoryView">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Used}" FontWeight="SemiBold" Margin="6,0,0,0" />
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </DockPanel>
+                <StackPanel x:Name="Plot">
+                    <local:UsageChart Height="72" Margin="3,7" AutomationProperties.Name="{Binding Title}" />
+                    <TextBlock Text="{Binding Axis}" FontSize="{DynamicResource SmallText}"
+                               Foreground="{DynamicResource MutedInk}" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock x:Name="Waiting" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,10,0,0"
+                           Foreground="{DynamicResource MutedInk}" Text="The chart needs two readings in this time range." />
+                <ItemsControl ItemsSource="{Binding Averages}" ItemTemplate="{StaticResource MetricRow}" Margin="0,6,0,0" Focusable="False" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasHistory}" Value="False">
+                    <Setter TargetName="Plot" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Waiting" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+    <StackPanel Margin="0,10,0,0">
+        <WrapPanel>
+            <TextBlock x:Name="Heading" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0" TextWrapping="Wrap" />
+            <Button x:Name="Overview" Content="Overview" Style="{DynamicResource HistoryRange}" />
+            <Button x:Name="History" Content="History" Style="{DynamicResource HistoryRange}" Margin="5,0,0,0" />
+            <WrapPanel x:Name="Ranges" Margin="14,0,0,0">
+                <Button x:Name="OneHour" Content="1h" Style="{DynamicResource HistoryRange}" />
+                <Button x:Name="FiveHours" Content="5h" Margin="5,0" Style="{DynamicResource HistoryRange}" />
+                <Button x:Name="Day" Content="24h" Style="{DynamicResource HistoryRange}" />
+            </WrapPanel>
+        </WrapPanel>
+        <ItemsControl x:Name="Trends" Focusable="False" Margin="0,8,0,0">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <local:AdaptiveColumns MinimumColumnWidth="250" Gap="8" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                            CornerRadius="10" BorderThickness="1" Padding="12">
+                        <ContentControl Content="{Binding}" Focusable="False">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Setter Property="ContentTemplate" Value="{StaticResource Summary}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShowHistory}" Value="True">
+                                            <Setter Property="ContentTemplate" Value="{StaticResource HistoryView}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

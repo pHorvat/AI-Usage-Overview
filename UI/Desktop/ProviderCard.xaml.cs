@@ -41,12 +41,16 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
         else CardChrome.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "CardSurface");
         ProviderName.Text = view.Name;
         PresentAccent(view.Accent, theme);
-        var primary = view.Primary;
-        var brush = DesktopTheme.Brush(theme.UsageColor(view, primary));
-        StatusDot.Fill = brush;
-        Primary.Visibility = primary is null ? Visibility.Collapsed : Visibility.Visible;
-        if (primary is not null)
+        string Stats(AllowanceWindow window) => compact ? "" : $"{window.Reading.UsedPercent}% used";
+
+        var headline = view.Windows.FirstOrDefault(window => window.Id == view.HeadlineId);
+        var brush = DesktopTheme.Brush(theme.UsageColor(view, headline?.Reading));
+        Primary.Visibility = headline is null ? Visibility.Collapsed : Visibility.Visible;
+        if (headline is not null)
         {
+            var primary = headline.Reading;
+            PrimaryStats.Text = Stats(headline);
+            PrimaryStats.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var label = UsageText.Window(primary);
             PrimaryLabel.Text = label;
             PrimaryPercentage.Text = $"{primary.Remaining}%";
@@ -58,14 +62,18 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
             PrimaryReset.Text = UsageText.Reset(primary.ResetsAt, now);
             PrimaryResetLine.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
         }
-        Secondary.ItemsSource = summary && primary is not null ? null : view.Details.Select(detail =>
-            new AllowanceRow(UsageText.Window(detail), detail.Remaining,
-                detail.ResetsAt is { } reset ? UsageText.Reset(reset, now) : null,
-                DesktopTheme.Brush(SecondaryColor(theme, view, detail)))).ToArray();
+        Secondary.ItemsSource = summary && headline is not null ? null : view.Windows
+            .Where(window => window.Id != view.HeadlineId).Select(window =>
+            {
+                var detail = window.Reading;
+                return new AllowanceRow(UsageText.Window(detail), detail.Remaining,
+                    detail.ResetsAt is { } reset ? UsageText.Reset(reset, now) : null,
+                    DesktopTheme.Brush(SecondaryColor(theme, view, detail)), Stats(window));
+            }).ToArray();
 
         var recovery = compact ? null : view.Recovery;
-        var status = recovery is null ? view.StatusText : primary is null ? "" : $"Last known reading {UsageText.Age(view.ObservedAt, now)}.";
-        var showFreshness = primary is not null && recovery is null && status.Length > 0 &&
+        var status = recovery is null ? view.StatusText : headline is null ? "" : $"Last known reading {UsageText.Age(view.ObservedAt, now)}.";
+        var showFreshness = headline is not null && recovery is null && status.Length > 0 &&
             view is { Status: ProviderStatus.Ready, Stale: false, ObservedAt: not null };
         _nextRefreshAt = showFreshness ? view.NextRefreshAt : null;
         FreshnessText.Text = showFreshness ? status : "";
@@ -142,8 +150,9 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
         return theme.Dark && !theme.HighContrast && color == theme.Accent(100) ? Color.FromArgb(69, 158, 147) : color;
     }
 
-    private sealed record AllowanceRow(string Label, int Remaining, string? Reset, Brush Color)
+    private sealed record AllowanceRow(string Label, int Remaining, string? Reset, Brush Color, string Stats)
     {
+        public Visibility StatsVisibility => Stats.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         public string Amount => $"{Remaining}%";
         public Visibility ResetVisibility => Reset is null ? Visibility.Collapsed : Visibility.Visible;
     }

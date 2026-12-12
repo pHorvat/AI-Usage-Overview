@@ -13,6 +13,13 @@ internal sealed class StripForm : Form
     private int _hoverDelay = UserPreferences.DefaultStripHoverDelay;
     private double _position = 0.5;
     private int _logicalWidth = UserPreferences.DefaultStripWidth;
+    private int _yOffset;
+    public int FullHeight { get; private set; }
+    public int YOffset
+    {
+        get => _yOffset;
+        set { _yOffset = value; Reposition(); }
+    }
     private Point? _dragStart;
     private int _dragLeft;
     private bool _dragging;
@@ -151,8 +158,9 @@ internal sealed class StripForm : Form
     {
         var screen = Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position);
         var work = screen.WorkingArea;
-        ClientSize = StripPlacement.SizeFor(work.Width, _logicalWidth, DeviceDpi);
-        Location = StripPlacement.Place(work, Width, _position);
+        var fullSize = StripPlacement.SizeFor(work.Width, _logicalWidth, DeviceDpi);
+        FullHeight = fullSize.Height;
+        Bounds = StripPlacement.VisibleBounds(work, fullSize, _position, _yOffset);
         if (!_layered) SetFallbackRegion();
         RedrawStrip();
     }
@@ -174,16 +182,20 @@ internal sealed class StripForm : Form
     private void SetFallbackRegion()
     {
         using var shape = new GraphicsPath();
-        shape.AddArc(0, 0, Height, Height, 90, 180);
-        shape.AddArc(Width - Height, 0, Height, Height, 270, 180);
+        var top = Height - FullHeight;
+        shape.AddArc(0, top, FullHeight, FullHeight, 90, 180);
+        shape.AddArc(Width - FullHeight, top, FullHeight, FullHeight, 270, 180);
         shape.CloseFigure();
         var previous = Region; Region = new Region(shape); previous?.Dispose();
     }
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(_theme.Surface);
-        StripRenderer.Draw(e.Graphics, ClientSize, DeviceDpi / 96f, _views, _theme, _highlightOpacity);
+        DrawStrip(e.Graphics);
     }
+    private void DrawStrip(Graphics graphics) =>
+        StripRenderer.Draw(graphics, new Size(ClientSize.Width, FullHeight), DeviceDpi / 96f,
+            _views, _theme, _highlightOpacity, ClientSize.Height - FullHeight);
     private void RedrawStrip()
     {
         if (!IsHandleCreated || !Visible) return;
@@ -193,7 +205,7 @@ internal sealed class StripForm : Form
             {
                 using var frame = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppPArgb);
                 using (var graphics = Graphics.FromImage(frame))
-                    StripRenderer.Draw(graphics, ClientSize, DeviceDpi / 96f, _views, _theme, _highlightOpacity);
+                    DrawStrip(graphics);
                 StripWindowLayer.Update(Handle, frame);
                 return;
             }
@@ -248,6 +260,15 @@ internal static class StripPlacement
         var widthScale = Math.Clamp(workWidth / (ReferenceWorkAreaWidth * dpiScale), MinimumWidthScale, 1);
         var width = (int)MathF.Round(preferredWidth * widthScale * dpiScale);
         return new Size(Math.Clamp(width, 1, Math.Max(1, workWidth)), (int)MathF.Round(LogicalHeight * dpiScale));
+    }
+
+    // Clip inside the work area so hidden pixels cannot spill onto a monitor above it.
+    public static Rectangle VisibleBounds(Rectangle work, Size full, double position, int offset)
+    {
+        var origin = Place(work, full.Width, position);
+        var down = Math.Clamp(offset, 0, Math.Max(0, work.Height - full.Height));
+        var visible = Math.Clamp(offset, 1 - full.Height, 0) + full.Height;
+        return new Rectangle(origin.X, origin.Y + down, full.Width, visible);
     }
 
     public static Point Place(Rectangle work, int width, double position)

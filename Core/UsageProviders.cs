@@ -5,7 +5,7 @@ internal enum UsageAccent { Allowance, Orange }
 
 internal sealed record ProviderRecovery(string Cause, string Action, string Details);
 
-internal sealed record AllowanceWindow(string Id, UsageWindow Reading);
+internal sealed record AllowanceWindow(string Id, UsageWindow Reading, UsageTrend? Trend = null);
 
 internal sealed record ProviderView(
     string Name, ProviderStatus Status, string StatusText, IReadOnlyList<AllowanceWindow> Windows,

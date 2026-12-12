@@ -14,6 +14,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _desktopWatch = new() { Interval = 125 };
     private readonly UserPreferences _preferences;
     private readonly UsageProviders _providers = new();
+    private readonly UsageAlerts _alerts = new();
     private readonly ClaudeSetup _claude;
     private readonly CancellationTokenSource _shutdown = new();
     private readonly ToolStripMenuItem _visibility = new("Show top indicator");
@@ -73,6 +74,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         _visibility.Checked = _preferences.StripVisible;
         _desktopOnly.Checked = _preferences.StripDesktopOnly;
         _strip.LogicalWidth = _preferences.StripWidth;
+        _strip.YOffset = _preferences.StripYOffset;
         _strip.HoverDelay = _preferences.StripHoverDelay;
         _strip.Position = _preferences.StripPosition;
         _ring.Checked = _preferences.RingEnabled;
@@ -296,6 +298,16 @@ internal sealed class UsageApplicationContext : ApplicationContext
         SavePreferences();
     }
 
+    private void SetStripYOffset(int offset)
+    {
+        if (_exit) return;
+        _strip.YOffset = Math.Clamp(offset, 1 - _strip.FullHeight, UserPreferences.MaximumStripYOffset);
+        _preferences.StripYOffset = _strip.YOffset;
+        if (_popup is { IsVisible: true, AnchoredToStrip: true }) _popup.Present(_views, _theme);
+        PresentSettings();
+        SavePreferences();
+    }
+
     private void SetStripHoverDelay(int delay)
     {
         if (_exit || _preferences.StripHoverDelay == delay) return;
@@ -341,7 +353,14 @@ internal sealed class UsageApplicationContext : ApplicationContext
         dialog.Closed += (_, _) => _settingsDialog = null;
         dialog.ProviderVisibilityChanged += SetProviderVisibility;
         dialog.AppearanceChanged += SetAppearance;
+        dialog.AlertsChanged += options =>
+        {
+            _preferences.Alerts = options;
+            SavePreferences();
+            PresentSettings();
+        };
         dialog.StripWidthChanged += SetStripWidth;
+        dialog.StripYOffsetChanged += SetStripYOffset;
         dialog.HoverDelayChanged += SetStripHoverDelay;
         dialog.UpdateCheckRequested += () => dialog.Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesAsync(manual: true)));
         dialog.DiagnosticsRequested += OpenDiagnosticsDialog;
@@ -351,7 +370,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         dialog.ShowAtTop(anchor);
     }
 
-    private void PresentSettings() => _settingsDialog?.Present(_preferences);
+    private void PresentSettings() => _settingsDialog?.Present(_preferences, _strip.FullHeight);
 
     private void SetAppearance(bool darkTheme, int textSizePercent)
     {
@@ -522,6 +541,17 @@ internal sealed class UsageApplicationContext : ApplicationContext
         if (now >= _nextTopMost)
         { _strip.RestoreTopMost(); _nextTopMost = now.AddSeconds(5); }
     }
+    internal void RequestActivation(Action shown) => Post(() =>
+    {
+        _menu.Close();
+        if (_positionDialog is { Visible: true }) _positionDialog.Activate();
+        else if (_diagnosticsDialog is { IsVisible: true }) _diagnosticsDialog.Activate();
+        else if (_settingsDialog is { IsVisible: true }) _settingsDialog.Activate();
+        else if (_popup is { IsVisible: true, Interactive: true }) _popup.Activate();
+        else OpenPopup(_trayBounds, false, true);
+        shown();
+    });
+
     private void OpenPopup(Func<Rectangle> anchor, bool below, bool interactive)
     {
         var popup = _popup ??= CreatePopup();
@@ -574,6 +604,11 @@ internal sealed class UsageApplicationContext : ApplicationContext
         var key = $"{text}|{indicators}|{_preferences.RingEnabled}|{_theme}";
         if (_iconKey != key)
         { _tray.Update(TrayIconRenderer.Create(_views, _theme, _preferences.RingEnabled), text); _iconKey = key; }
+        if (_smokeReport is null && _tray.Registered)
+        {
+            var messages = _views.SelectMany(view => _alerts.Check(view, _preferences.Alerts, now)).ToArray();
+            if (messages.Length > 0) _tray.Notify(string.Join("\n", messages));
+        }
     }
     private void UpdateEnvironment()
     {

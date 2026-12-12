@@ -13,6 +13,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     public const int DefaultStripWidth = 210;
     public const int MaximumStripWidth = 420;
     public const int StripWidthStep = 30;
+    public const int MaximumStripYOffset = 100;
     public const int DefaultStripHoverDelay = 850;
     public const int MaximumStripHoverDelay = 5000;
     public const int StripHoverDelayStep = 50;
@@ -24,11 +25,13 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     private readonly string? _legacyPath = legacyPath ?? (path is null ? Path.Combine(LegacyDataDirectory, "settings.json") : null);
     private JsonObject _data = new();
     public bool RingEnabled { get; set; }
+    public AlertOptions Alerts { get; set; } = new();
     public bool StripVisible { get; set; } = true;
     public bool StripDesktopOnly { get; set; }
     public int StripHoverDelay { get; set; } = DefaultStripHoverDelay;
     public double StripPosition { get; set; } = 0.5;
     public int StripWidth { get; set; } = DefaultStripWidth;
+    public int StripYOffset { get; set; }
     public bool DarkTheme { get; set; }
     public int TextSizePercent { get; set; } = MinimumTextSize;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
@@ -51,8 +54,17 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             }
             _data = JsonNode.Parse(File.ReadAllText(source)) as JsonObject ?? new();
             RingEnabled = ReadBool("taskbarUsageRingEnabled", false);
+            int Threshold(string key, int fallback) =>
+                _data[key] is JsonValue v && v.TryGetValue<int>(out var n) && n is >= 5 and <= 95 && n % 5 == 0 ? n : fallback;
+            var low = Math.Max(10, Threshold("lowAllowance", 20));
+            Alerts = new(ReadBool("alertsEnabled", true), ReadBool("predictionAlerts", true), ReadBool("resetAlerts", true),
+                low, Math.Min(low - 5, Threshold("criticalAllowance", 10)),
+                _data["alertsMutedUntil"] is JsonValue mute && mute.TryGetValue<string>(out var until) &&
+                    DateTimeOffset.TryParse(until, out var muted) ? muted : null);
             StripVisible = ReadBool("stripVisible", true);
             StripDesktopOnly = ReadBool("stripDesktopOnly", false);
+            StripYOffset = _data["stripYOffsetPx"] is JsonValue offset && offset.TryGetValue<int>(out var pixels) &&
+                pixels is >= -MaximumStripYOffset and <= MaximumStripYOffset ? pixels : 0;
             StripHoverDelay = _data["stripHoverDelayMs"] is JsonValue delay && delay.TryGetValue<int>(out var milliseconds) &&
                 milliseconds is >= 0 and <= MaximumStripHoverDelay ? milliseconds : DefaultStripHoverDelay;
             StripWidth = _data["stripWidth"] is JsonValue stripWidth && stripWidth.TryGetValue<int>(out var width) &&
@@ -93,11 +105,18 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             var directory = Path.GetDirectoryName(_path)!;
             if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
             _data["taskbarUsageRingEnabled"] = RingEnabled;
+            _data["alertsEnabled"] = Alerts.Enabled;
+            _data["predictionAlerts"] = Alerts.Predictions;
+            _data["resetAlerts"] = Alerts.Resets;
+            _data["lowAllowance"] = Alerts.Low;
+            _data["criticalAllowance"] = Alerts.Critical;
+            _data["alertsMutedUntil"] = Alerts.MutedUntil?.ToString("O");
             _data["stripVisible"] = StripVisible;
             _data["stripDesktopOnly"] = StripDesktopOnly;
             _data["stripHoverDelayMs"] = StripHoverDelay;
             _data["stripPosition"] = StripPosition;
             _data["stripWidth"] = StripWidth;
+            _data["stripYOffsetPx"] = StripYOffset;
             _data["darkTheme"] = DarkTheme;
             _data["textSizePercent"] = TextSizePercent;
             _data["lastUpdateCheckUtc"] = LastUpdateCheckUtc?.ToString("O");

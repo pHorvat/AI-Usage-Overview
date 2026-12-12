@@ -32,11 +32,25 @@ internal static class Program
             return 1;
         using var updateReady = ready;
         var smoke = args is ["--smoke-test", _];
-        using var mutex = new Mutex(true, "Local\\AIUsageOverview-" + WindowsIdentity.GetCurrent().User?.Value + (smoke ? "-smoke" : ""), out var first);
-        if (!first) return updateReady is null ? 0 : 1;
+        using var identity = WindowsIdentity.GetCurrent();
+        var instanceName = "Local\\AIUsageOverview-" + identity.User?.Value + (smoke ? "-smoke" : "");
+        using var mutex = new Mutex(true, instanceName, out var first);
+        if (!first)
+        {
+            if (updateReady is not null) return 1;
+            if (smoke) return 0;
+            // Don't keep the old instance's lock alive while displaying a notice.
+            mutex.Dispose();
+            if (!InstanceActivation.TryShow(instanceName))
+                MessageBox.Show("AI Usage Overview is already running but didn't respond. Check the tray near the clock. " +
+                    "To switch builds, exit the running copy from its tray menu, then open this one again.",
+                    "AI Usage Overview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 0;
+        }
         try
         {
             using var context = new UsageApplicationContext(smoke ? args[1] : null);
+            using var activation = smoke ? null : new InstanceActivation(instanceName, context.RequestActivation);
             var uiFailed = false;
             ThreadExceptionEventHandler handler = async (_, e) =>
             {

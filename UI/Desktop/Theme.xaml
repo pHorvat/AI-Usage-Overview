@@ -10,6 +10,9 @@
         M15.1,12 A3.1,3.1 0 1 1 8.9,12 A3.1,3.1 0 1 1 15.1,12 Z
     </Geometry>
     <Geometry x:Key="CloseIcon">M6,6 L18,18 M18,6 L6,18</Geometry>
+    <Geometry x:Key="ChartIcon">M3,20 H21 M6,16 V10 M12,16 V4 M18,16 V7</Geometry>
+    <Geometry x:Key="ExpandIcon">M4,8 L12,16 L20,8</Geometry>
+    <Geometry x:Key="CollapseIcon">M4,16 L12,8 L20,16</Geometry>
     <Geometry x:Key="TerminalIcon">M5,7 L10,12 L5,17 M13,17 H19</Geometry>
     <Geometry x:Key="ClaudeIcon">M12,2 V22 M2,12 H22 M5,5 L19,19 M19,5 L5,19</Geometry>
     <Geometry x:Key="TimerIcon">M20,13 A8,8 0 1 1 4,13 A8,8 0 1 1 20,13 Z M12,9 V13 L15,15 M9,2 H15 M18,6 L20,4</Geometry>
@@ -76,6 +79,15 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource MutedInk}" />
+    </Style>
+    <Style x:Key="HistoryRange" TargetType="Button" BasedOn="{StaticResource QuietAction}">
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource Track}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="IconAction" TargetType="Button" BasedOn="{StaticResource QuietAction}">
         <Setter Property="Width" Value="28" />

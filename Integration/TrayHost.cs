@@ -18,6 +18,16 @@ internal sealed class TrayHost : NativeWindow, IDisposable
     public event Action? Resumed;
     public event Action? ExitRequested;
     public bool Registered => _added;
+    public void Notify(string message)
+    {
+        if (!_added) return;
+        var data = Data();
+        data.Flags = 0x10; // NIF_INFO
+        data.InfoFlags = 1;
+        data.Title = "AI Usage Overview";
+        data.Info = message.Length > 255 ? message[..254] + "…" : message;
+        if (!Shell_NotifyIcon(1, ref data)) Diagnostics.Write("tray-notification");
+    }
     public TrayHost()
     {
         CreateHandle(new CreateParams { Caption = "AIUsageOverview.TrayHost", Style = unchecked((int)0x80000000), ExStyle = 0x80 });
@@ -69,7 +79,7 @@ internal sealed class TrayHost : NativeWindow, IDisposable
         {
             switch ((int)(message.LParam.ToInt64() & 0xffff))
             {
-                case 0x400: case 0x401: Selected?.Invoke(); break;
+                case 0x400: case 0x401: case 0x405: Selected?.Invoke(); break;
                 case 0x007B: ContextRequested?.Invoke(); break;
             }
         }

@@ -1,6 +1,7 @@
 <Window x:Class="AIUsageOverview.SettingsDialog" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AIUsageOverview"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="AI Usage Overview Settings" WindowStyle="None" ResizeMode="NoResize"
         WindowStartupLocation="Manual" SizeToContent="Height" Background="{DynamicResource Panel}" Foreground="{DynamicResource Ink}"
@@ -28,94 +29,142 @@
             </Border>
             <ScrollViewer Grid.Row="1" x:Name="SettingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Focusable="False">
-                <StackPanel Margin="13,10,13,12">
-                    <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,6"
-                               AutomationProperties.HeadingLevel="Level2" />
-                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="10,7" Margin="0,0,0,6">
-                        <StackPanel>
-                            <DockPanel>
-                                <Button x:Name="CodexToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
-                                <TextBlock Text="Codex" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <CheckBox x:Name="ShowCodex" Content="Show Codex in usage" Style="{DynamicResource Switch}" />
-                            <Button x:Name="ConnectCodex" Style="{DynamicResource QuietAction}" HorizontalAlignment="Left" />
-                        </StackPanel>
-                    </Border>
-                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="10,7">
-                        <StackPanel>
-                            <DockPanel>
-                                <Button x:Name="ClaudeToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
-                                <TextBlock Text="Claude Code" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <CheckBox x:Name="ShowClaude" Content="Show Claude Code in usage" Style="{DynamicResource Switch}" />
-                        </StackPanel>
-                    </Border>
-                    <WrapPanel Margin="0,8,0,0">
-                        <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,0" />
-                        <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" />
-                    </WrapPanel>
-                    <TextBlock Text="Display" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
-                               AutomationProperties.HeadingLevel="Level2" />
-                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="10,4">
-                        <StackPanel>
-                            <CheckBox x:Name="StripVisible" Style="{DynamicResource Switch}" />
-                            <DockPanel Margin="0,4,0,2">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
-                                    <Button x:Name="DecreaseStripWidth" Content="−" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Decrease strip width" ToolTip="Decrease strip width" />
-                                    <TextBlock x:Name="StripWidthValue" VerticalAlignment="Center" Margin="8,0"
-                                               AutomationProperties.LiveSetting="Polite" ToolTip="Preferred width at 100% Windows scaling. The indicator adapts to narrower displays." />
-                                    <Button x:Name="IncreaseStripWidth" Content="+" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Increase strip width" ToolTip="Increase strip width" />
-                                </StackPanel>
-                                <TextBlock Text="Strip width" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <DockPanel Margin="0,4,0,2">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
-                                    <Button x:Name="DecreaseHoverDelay" Content="−" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Decrease top bar hover delay" ToolTip="Decrease top bar hover delay" />
-                                    <TextBlock x:Name="HoverDelayValue" VerticalAlignment="Center" Margin="8,0"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                    <Button x:Name="IncreaseHoverDelay" Content="+" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Increase top bar hover delay" ToolTip="Increase top bar hover delay" />
-                                </StackPanel>
-                                <TextBlock Text="Top bar hover delay" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
-                            <CheckBox x:Name="DarkTheme" Content="Dark theme" Style="{DynamicResource Switch}" />
-                            <DockPanel Margin="0,4,0,2">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
-                                    <Button x:Name="DecreaseTextSize" Content="−" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Decrease text size" ToolTip="Decrease text size" />
-                                    <TextBlock x:Name="TextSizeValue" VerticalAlignment="Center" Margin="8,0"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                    <Button x:Name="IncreaseTextSize" Content="+" Style="{DynamicResource Action}"
-                                            AutomationProperties.Name="Increase text size" ToolTip="Increase text size" />
-                                </StackPanel>
-                                <TextBlock Text="Text size" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,6,0,3" Padding="0,7,0,0">
-                                <Button x:Name="MoveStrip" Style="{DynamicResource Action}" HorizontalAlignment="Left" />
-                            </Border>
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Text="Start at sign-in" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
-                               AutomationProperties.HeadingLevel="Level2" />
-                    <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
-                            BorderThickness="1" CornerRadius="10" Padding="10,7">
-                        <StackPanel>
-                            <TextBlock Margin="0,0,0,7" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
-                                       TextWrapping="Wrap" Text="Add a shortcut to the app’s executable in the Startup folder. Keep the executable in a permanent location." />
-                            <WrapPanel>
-                                <Button x:Name="StartupFolder" Style="{DynamicResource Action}" Margin="0,0,7,0" />
-                                <Button x:Name="Startup" Style="{DynamicResource QuietAction}" />
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                <local:AdaptiveColumns Margin="13,10,13,12" MinimumColumnWidth="290" Gap="16">
+                    <StackPanel>
+                        <TextBlock Text="Manage tools" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,6"
+                                   AutomationProperties.HeadingLevel="Level2" />
+                        <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,7" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button x:Name="CodexToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
+                                    <TextBlock Text="Codex" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <CheckBox x:Name="ShowCodex" Content="Show Codex in usage" Style="{DynamicResource Switch}" />
+                                <Button x:Name="ConnectCodex" Style="{DynamicResource QuietAction}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,7">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button x:Name="ClaudeToggle" DockPanel.Dock="Right" Style="{DynamicResource Action}" Margin="8,0,0,0" />
+                                    <TextBlock Text="Claude Code" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <CheckBox x:Name="ShowClaude" Content="Show Claude Code in usage" Style="{DynamicResource Switch}" />
+                            </StackPanel>
+                        </Border>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button x:Name="RefreshAll" Style="{DynamicResource Action}" Margin="0,0,7,0" />
+                            <Button x:Name="OpenDiagnostics" Content="Diagnostics" Style="{DynamicResource Action}" />
+                        </WrapPanel>
+                        <TextBlock Text="Notifications" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
+                                   AutomationProperties.HeadingLevel="Level2" />
+                        <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,7">
+                            <StackPanel>
+                                <CheckBox x:Name="AlertsEnabled" Content="Usage notifications" Style="{DynamicResource Switch}" />
+                                <CheckBox x:Name="PredictAlerts" Content="Likely to run out before reset" Style="{DynamicResource Switch}" />
+                                <CheckBox x:Name="ResetAlerts" Content="Allowance resets" Style="{DynamicResource Switch}" />
+                                <DockPanel Margin="0,5">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="DecreaseLow" Content="−" Style="{DynamicResource Action}" AutomationProperties.Name="Decrease low threshold" />
+                                        <TextBlock x:Name="LowPercent" Margin="8,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="IncreaseLow" Content="+" Style="{DynamicResource Action}" AutomationProperties.Name="Increase low threshold" />
+                                    </StackPanel>
+                                    <TextBlock Text="Low allowance" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <DockPanel Margin="0,5">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="DecreaseCritical" Content="−" Style="{DynamicResource Action}" AutomationProperties.Name="Decrease critical threshold" />
+                                        <TextBlock x:Name="CriticalPercent" Margin="8,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="IncreaseCritical" Content="+" Style="{DynamicResource Action}" AutomationProperties.Name="Increase critical threshold" />
+                                    </StackPanel>
+                                    <TextBlock Text="Critical allowance" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <Button x:Name="MuteAlerts" Style="{DynamicResource QuietAction}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="Display" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,0,0,6"
+                                   AutomationProperties.HeadingLevel="Level2" />
+                        <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,4">
+                            <StackPanel>
+                                <CheckBox x:Name="StripVisible" Style="{DynamicResource Switch}" />
+                                <DockPanel Margin="0,4,0,2">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                        <Button x:Name="DecreaseStripWidth" Content="−" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Decrease strip width" ToolTip="Decrease strip width" />
+                                        <TextBlock x:Name="StripWidthValue" VerticalAlignment="Center" Margin="8,0"
+                                                   AutomationProperties.LiveSetting="Polite" ToolTip="Preferred width at 100% Windows scaling. The indicator adapts to narrower displays." />
+                                        <Button x:Name="IncreaseStripWidth" Content="+" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Increase strip width" ToolTip="Increase strip width" />
+                                    </StackPanel>
+                                    <TextBlock Text="Strip width" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <DockPanel Margin="0,4,0,2">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                        <Button x:Name="MoveStripUp" Content="−" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Move strip up one pixel" ToolTip="Move up 1 px" />
+                                        <TextBlock x:Name="StripYOffsetValue" VerticalAlignment="Center" Margin="8,0"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="MoveStripDown" Content="+" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Move strip down one pixel" ToolTip="Move down 1 px" />
+                                    </StackPanel>
+                                    <TextBlock Text="Strip Y offset" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <WrapPanel HorizontalAlignment="Right" Margin="0,0,0,4">
+                                    <Button x:Name="HalfStrip" Content="Show half" Style="{DynamicResource QuietAction}"
+                                            ToolTip="Show only the bottom half of the strip" />
+                                    <Button x:Name="ResetStripOffset" Content="Reset to 0" Style="{DynamicResource QuietAction}"
+                                            AutomationProperties.Name="Reset strip Y offset to zero" />
+                                </WrapPanel>
+                                <DockPanel Margin="0,4,0,2">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                        <Button x:Name="DecreaseHoverDelay" Content="−" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Decrease top bar hover delay" ToolTip="Decrease top bar hover delay" />
+                                        <TextBlock x:Name="HoverDelayValue" VerticalAlignment="Center" Margin="8,0"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="IncreaseHoverDelay" Content="+" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Increase top bar hover delay" ToolTip="Increase top bar hover delay" />
+                                    </StackPanel>
+                                    <TextBlock Text="Top bar hover delay" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <CheckBox x:Name="Ring" Style="{DynamicResource Switch}" />
+                                <CheckBox x:Name="DarkTheme" Content="Dark theme" Style="{DynamicResource Switch}" />
+                                <DockPanel Margin="0,4,0,2">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0">
+                                        <Button x:Name="DecreaseTextSize" Content="−" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Decrease text size" ToolTip="Decrease text size" />
+                                        <TextBlock x:Name="TextSizeValue" VerticalAlignment="Center" Margin="8,0"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="IncreaseTextSize" Content="+" Style="{DynamicResource Action}"
+                                                AutomationProperties.Name="Increase text size" ToolTip="Increase text size" />
+                                    </StackPanel>
+                                    <TextBlock Text="Text size" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,6,0,3" Padding="0,7,0,0">
+                                    <Button x:Name="MoveStrip" Style="{DynamicResource Action}" HorizontalAlignment="Left" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Start at sign-in" FontSize="{DynamicResource LabelText}" FontWeight="SemiBold" Margin="0,12,0,6"
+                                   AutomationProperties.HeadingLevel="Level2" />
+                        <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="10" Padding="10,7">
+                            <StackPanel>
+                                <TextBlock Margin="0,0,0,7" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}"
+                                           TextWrapping="Wrap" Text="Add a shortcut to the app’s executable in the Startup folder. Keep the executable in a permanent location." />
+                                <WrapPanel>
+                                    <Button x:Name="StartupFolder" Style="{DynamicResource Action}" Margin="0,0,7,0" />
+                                    <Button x:Name="Startup" Style="{DynamicResource QuietAction}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </local:AdaptiveColumns>
             </ScrollViewer>
             <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="14,7,10,7">
                 <Grid>

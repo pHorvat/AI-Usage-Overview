@@ -15,11 +15,31 @@ Download either Windows x64 edition. [GitHub Releases](https://github.com/pHorva
 
 Open one edition. The app appears beside the clock, sometimes in the notification overflow area.
 
+Lite and standalone share one running instance per Windows user session. Launching either edition again opens the running copy’s usage card or brings its open dialog forward. Your in-memory history stays intact. To switch editions or try a newer build, choose **Exit** from the tray menu first. If the running copy does not respond within three seconds, including older builds without this feature, the second launch displays a reminder.
+
 The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** under **Settings → Start at sign-in** or in the tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
 - **Claude Code.** Choose **Manage tools → Set up Claude Code**. Confirm the local export setup, then use a signed-in Claude Code session. Anthropic documents the 5-hour and 7-day status-line fields on Pro, Max, and Ultra after the first API response. The app shows **Waiting for Claude Code activity** until a quota report arrives. [Claude Code status line documentation](https://code.claude.com/docs/en/statusline)
 - **Both.** Once you enable both providers, the card shows separate Codex and Claude Code sections. Codex stays on the left half of the tray ring and top strip. Claude Code stays on the right. **Manage tools** lets you disable either provider.
+
+### Usage estimates
+
+Click the tray icon and select **Stats** beside Codex or Claude Code. **Overview** shows how much you have left and whether it should last until reset. Compare your current pace with the safe pace for each allowance. Closing the card collapses the statistics without clearing your usage history.
+
+Select **History** for charts and averages. Choose **1h**, **5h** (default), or **24h** for the chart. The solid line tracks the percentage used, from 0% at the bottom to 100% at the top. Vertical ticks mark confirmed resets. The dashed line projects current usage and the dotted line shows the pace that would use the remaining allowance at reset. The 15-minute and hourly averages appear once the app has enough readings for each period.
+
+The app measures changes in the reported percentage of a full allowance. Neither feed supplies exact token counts. Session usage starts at the first reading and can exceed 100% across resets. If usage rises from 40% to 50% in an hour, that counts as 10% of the allowance used during the session.
+
+After five minutes of readings and a measurable increase, the forecast combines the last 15 minutes (60%), last hour (30%) and average since the latest restart of the estimate (10%). Shorter histories use the time available. Confidence reflects the number of increases, observation time and agreement between rates. A projected limit time assumes the same pace continues. If you have 30% left and three hours until reset, your safe pace is 10% per hour. At 15% per hour, the card estimates you'll run out an hour early.
+
+The app keeps up to 24 hours of chart data in memory, sampled roughly once per minute, plus session totals. It makes no extra provider requests. Quota resets, decreases and gaps of at least 20 minutes restart pace estimation. Stale or disconnected readings have no forecast. An unchanged Claude report retains its original timestamp. Disabling a tool, switching detected Codex accounts or exiting clears the corresponding history.
+
+### Notifications
+
+Open **Settings → Notifications** to change the low and critical thresholds (20% and 10% remaining by default), toggle reset and forecast alerts, mute for one hour, or disable alerts. Notifications start enabled for visible tools. Windows controls how tray messages appear. Forecast warnings require medium or high confidence and a projected limit before a known reset. Reset alerts wait for a new report confirming the next window.
+
+Each alert type is sent at most once per allowance cycle. A 30-minute cooldown separates warnings for the same window, except that a critical alert can appear immediately. Notification preferences are saved in the app’s preferences file. Usage history and notification history stay in memory.
 
 ### Existing Claude Code status lines
 
@@ -56,6 +76,8 @@ The app displays **percentage remaining**. Codex uses its primary allowance for 
 In **Settings → Display**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
 
 Use **Strip width** in the same section to set a preferred width from 120 to 420 px at 100% Windows scaling. The default is 210 px. The strip narrows automatically on smaller displays and keeps its position along the top edge. Use **Move top indicator** in **Settings → Display** to change that position.
+
+Use **Settings → Display → Strip Y offset** to adjust the strip vertically in physical pixels. **+** moves it down by up to 100 px. **−** moves it up, hiding the top portion while keeping at least one pixel visible. **Show half** calculates the offset for your current display scaling (−4 px at 100%, −6 px at 150%). **Reset to 0** restores the full strip at the top edge. The app saves the pixel offset immediately.
 
 Use **Top bar hover delay** in **Settings → Display** to set how long the pointer must stay on the strip before the preview appears. The default is 850 ms. Set it to 0 ms for an immediate preview. To show the strip only while the Windows desktop is in the foreground, turn on **Show top indicator on desktop only** in the tray menu.
 

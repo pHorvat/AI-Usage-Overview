@@ -7,6 +7,7 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
     public string Name => "Codex";
     public event Action? Changed;
     private readonly RefreshSchedule _schedule = new();
+    private readonly UsageHistory _history = new();
     private readonly CancellationTokenSource _shutdown = new();
     private CodexUsageClient? _client;
     private LoginDialog? _login;
@@ -25,7 +26,11 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
     private Task _loginCompletion = Task.CompletedTask;
 
     private void Post(Action action) => post(action);
-    private void Publish() => Changed?.Invoke();
+    private void Publish()
+    {
+        if (_state.Snapshot is null) _history.Clear();
+        Changed?.Invoke();
+    }
 
     public ProviderView View(DateTimeOffset now)
     {
@@ -33,8 +38,10 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
             ? new RecoveryInfo(_retryCause, _busy, _schedule.Next == DateTimeOffset.MinValue ? null : _schedule.Next)
             : null;
         var canRefresh = !_busy && _loginId is null && _state.Status != ConnectionStatus.SigningIn;
-        return ToView(_state, now, recovery) with
+        var view = ToView(_state, now, recovery);
+        return view with
         {
+            Windows = view.Windows.Select(_history.Attach).ToArray(),
             CanRefresh = canRefresh,
             CanConnect = !_busy && _state.Status != ConnectionStatus.SigningIn,
             NextRefreshAt = canRefresh && _state.Status == ConnectionStatus.Ready && _schedule.Next > now ? _schedule.Next : null
@@ -102,7 +109,11 @@ internal sealed class CodexUsageProvider(Action<Action> post, Func<CodexUsageCli
             if (!ReferenceEquals(client, _client) || read.AccountGeneration != client.AccountGeneration || read.ConnectionGeneration != client.ConnectionGeneration || _loginId is not null) return;
             var snapshot = read.Update.Apply(_state.Snapshot, read.Full);
             if (!read.Full) _schedule.Changed(snapshot);
-            _state = new(snapshot, ConnectionStatus.Ready, DateTimeOffset.UtcNow);
+            var at = DateTimeOffset.UtcNow;
+            if (snapshot.Plan != _state.Snapshot?.Plan) _history.Clear();
+            if (read.Full || read.Update.HasPrimary) _history.Observe("primary", snapshot.Primary, at);
+            if (read.Full || read.Update.HasSecondary) _history.Observe("secondary", snapshot.Secondary, at);
+            _state = new(snapshot, ConnectionStatus.Ready, at);
             Publish();
         });
         client.AccountChanged += generation => Post(() =>

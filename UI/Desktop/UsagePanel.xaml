@@ -59,9 +59,15 @@
                                     Style="{DynamicResource QuietAction}" />
                         </Grid>
                     </StackPanel>
-                    <local:ProviderCard x:Name="FirstCard" />
-                    <Border x:Name="PreviewDivider" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Margin="0,8,0,0" />
-                    <local:ProviderCard x:Name="SecondCard" Margin="0,7,0,0" />
+                    <local:AdaptiveColumns MinimumColumnWidth="265" Gap="8">
+                        <local:ProviderCard x:Name="FirstCard" />
+                        <StackPanel x:Name="SecondSection">
+                            <Border x:Name="PreviewDivider" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Margin="0,0,0,7" />
+                            <local:ProviderCard x:Name="SecondCard" />
+                        </StackPanel>
+                    </local:AdaptiveColumns>
+                    <local:StatisticsPanel x:Name="FirstStatistics" />
+                    <local:StatisticsPanel x:Name="SecondStatistics" />
                     <Border x:Name="PreviewFooter" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Margin="0,8,0,0"
                             Padding="0,6,0,0">
                         <TextBlock Text="Click for details" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />

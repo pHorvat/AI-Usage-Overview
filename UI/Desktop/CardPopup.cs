@@ -43,6 +43,7 @@ internal sealed class CardPopup : Window, IDisposable
         ShowActivated = false;
         Topmost = true;
         Content = Card;
+        Card.StatisticsResized += Place;
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
             CaptionHeight = 0,
@@ -153,9 +154,10 @@ internal sealed class CardPopup : Window, IDisposable
         var work = Screen.FromRectangle(anchor).WorkingArea;
         var top = _below ? Math.Clamp(anchor.Bottom, work.Top, work.Bottom - 1) : work.Top;
         var scale = DesktopWindow.Scale(this);
-        var preferredWidth = Interactive ? UsagePanel.DetailsWidth : UsagePanel.PreviewWidth;
+        var preferredWidth = Interactive ? Card.PreferredWidth : UsagePanel.PreviewWidth;
         var width = Math.Min(MaxWidth, Math.Min(preferredWidth * Math.Max(1, _textScale * .85), work.Width / scale));
         var maxHeight = Math.Min(MaxHeight, (work.Bottom - top) / scale);
+        if (Interactive) maxHeight = Math.Min(maxHeight, UsagePanel.DetailsMaxHeight);
         Card.MaxHeight = maxHeight;
         // Usage changes can invalidate child layout while the card still has its previous measured size.
         Card.UpdateLayout();
@@ -213,6 +215,7 @@ internal sealed class CardPopup : Window, IDisposable
         StopClickMonitor();
         Interactive = false;
         if (IsVisible) Hide();
+        Card.ResetStatistics();
     }
 
     public void Dispose()

@@ -9,16 +9,22 @@ namespace AIUsageOverview;
 
 internal sealed partial class SettingsDialog : Window
 {
-    public const int DefaultWidth = 400;
+    public const int DefaultWidth = 800;
+    public const int DefaultMaxHeight = 680;
     private readonly List<(ToolStripMenuItem Item, ButtonBase Control)> _bindings = new();
     private readonly DesktopTheme _theme;
     private double _textScale = 1;
     private int _textSizePercent = UserPreferences.MinimumTextSize;
     private int _stripWidth = UserPreferences.DefaultStripWidth;
+    private int _stripYOffset;
+    private int _halfOffset;
     private int _hoverDelay = UserPreferences.DefaultStripHoverDelay;
     public event Action<string, bool>? ProviderVisibilityChanged;
     public event Action<bool, int>? AppearanceChanged;
+    public event Action<AlertOptions>? AlertsChanged;
+    private AlertOptions _alerts = new();
     public event Action<int>? StripWidthChanged;
+    public event Action<int>? StripYOffsetChanged;
     public event Action<int>? HoverDelayChanged;
     public event Action? UpdateCheckRequested;
     public event Action? DiagnosticsRequested;
@@ -60,10 +66,25 @@ internal sealed partial class SettingsDialog : Window
         ShowCodex.Click += (_, _) => ProviderVisibilityChanged?.Invoke(CodexUsageProvider.ProviderId, ShowCodex.IsChecked == true);
         ShowClaude.Click += (_, _) => ProviderVisibilityChanged?.Invoke(ClaudeUsageProvider.ProviderId, ShowClaude.IsChecked == true);
         DarkTheme.Click += (_, _) => ChangeAppearance(_textSizePercent);
+        AlertsEnabled.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Enabled = AlertsEnabled.IsChecked == true });
+        PredictAlerts.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Predictions = PredictAlerts.IsChecked == true });
+        ResetAlerts.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Resets = ResetAlerts.IsChecked == true });
+        DecreaseLow.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Low = _alerts.Low - 5 });
+        IncreaseLow.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Low = _alerts.Low + 5 });
+        DecreaseCritical.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Critical = _alerts.Critical - 5 });
+        IncreaseCritical.Click += (_, _) => AlertsChanged?.Invoke(_alerts with { Critical = _alerts.Critical + 5 });
+        MuteAlerts.Click += (_, _) => AlertsChanged?.Invoke(_alerts with
+        {
+            MutedUntil = _alerts.MutedUntil > DateTimeOffset.UtcNow ? null : DateTimeOffset.UtcNow.AddHours(1)
+        });
         DecreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent - UserPreferences.TextSizeStep);
         IncreaseTextSize.Click += (_, _) => ChangeAppearance(_textSizePercent + UserPreferences.TextSizeStep);
         DecreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth - UserPreferences.StripWidthStep);
         IncreaseStripWidth.Click += (_, _) => ChangeStripWidth(_stripWidth + UserPreferences.StripWidthStep);
+        MoveStripUp.Click += (_, _) => StripYOffsetChanged?.Invoke(_stripYOffset - 1);
+        MoveStripDown.Click += (_, _) => StripYOffsetChanged?.Invoke(_stripYOffset + 1);
+        HalfStrip.Click += (_, _) => StripYOffsetChanged?.Invoke(_halfOffset);
+        ResetStripOffset.Click += (_, _) => StripYOffsetChanged?.Invoke(0);
         DecreaseHoverDelay.Click += (_, _) => ChangeHoverDelay(_hoverDelay - UserPreferences.StripHoverDelayStep);
         IncreaseHoverDelay.Click += (_, _) => ChangeHoverDelay(_hoverDelay + UserPreferences.StripHoverDelayStep);
     }
@@ -83,7 +104,7 @@ internal sealed partial class SettingsDialog : Window
         control.Click += (_, _) => { if (item.Available && item.Enabled) item.PerformClick(); };
     }
 
-    public void Present(UserPreferences preferences)
+    public void Present(UserPreferences preferences, int stripHeight = 8)
     {
         foreach (var (item, control) in _bindings)
         {
@@ -95,6 +116,18 @@ internal sealed partial class SettingsDialog : Window
         ShowCodex.IsChecked = !preferences.HiddenProviders.Contains(CodexUsageProvider.ProviderId);
         ShowClaude.IsChecked = !preferences.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId);
         DarkTheme.IsChecked = preferences.DarkTheme;
+        _alerts = preferences.Alerts;
+        AlertsEnabled.IsChecked = _alerts.Enabled;
+        PredictAlerts.IsChecked = _alerts.Predictions;
+        ResetAlerts.IsChecked = _alerts.Resets;
+        PredictAlerts.IsEnabled = ResetAlerts.IsEnabled = MuteAlerts.IsEnabled = _alerts.Enabled;
+        PresentValue(LowPercent, $"{_alerts.Low}%");
+        PresentValue(CriticalPercent, $"{_alerts.Critical}%");
+        DecreaseLow.IsEnabled = IncreaseCritical.IsEnabled = _alerts.Enabled && _alerts.Low > _alerts.Critical + 5;
+        IncreaseLow.IsEnabled = _alerts.Enabled && _alerts.Low < 95;
+        DecreaseCritical.IsEnabled = _alerts.Enabled && _alerts.Critical > 5;
+        MuteAlerts.Content = _alerts.MutedUntil is { } until && until > DateTimeOffset.UtcNow
+            ? $"Unmute (until {until.ToLocalTime():t})" : "Mute for 1 hour";
         _textSizePercent = preferences.TextSizePercent;
         DecreaseTextSize.IsEnabled = _textSizePercent > UserPreferences.MinimumTextSize;
         IncreaseTextSize.IsEnabled = _textSizePercent < UserPreferences.MaximumTextSize;
@@ -103,6 +136,13 @@ internal sealed partial class SettingsDialog : Window
         DecreaseStripWidth.IsEnabled = _stripWidth > UserPreferences.MinimumStripWidth;
         IncreaseStripWidth.IsEnabled = _stripWidth < UserPreferences.MaximumStripWidth;
         PresentValue(StripWidthValue, $"{_stripWidth} px");
+        _stripYOffset = Math.Max(1 - stripHeight, preferences.StripYOffset);
+        _halfOffset = -(stripHeight / 2);
+        MoveStripUp.IsEnabled = _stripYOffset > 1 - stripHeight;
+        MoveStripDown.IsEnabled = _stripYOffset < UserPreferences.MaximumStripYOffset;
+        HalfStrip.IsEnabled = _stripYOffset != _halfOffset;
+        ResetStripOffset.IsEnabled = _stripYOffset != 0;
+        PresentValue(StripYOffsetValue, $"{_stripYOffset:+0;-0;0} px");
         _hoverDelay = preferences.StripHoverDelay;
         DecreaseHoverDelay.IsEnabled = _hoverDelay > 0;
         IncreaseHoverDelay.IsEnabled = _hoverDelay < UserPreferences.MaximumStripHoverDelay;
@@ -149,7 +189,7 @@ internal sealed partial class SettingsDialog : Window
     {
         var scale = DesktopWindow.Scale(this);
         Width = Math.Min(DefaultWidth * Math.Max(1, _textScale * .8), work.Width / scale);
-        var maxHeight = Math.Max(1, work.Height / scale - 12);
+        var maxHeight = Math.Clamp(work.Height / scale - 12, 1, DefaultMaxHeight);
         Frame.MaxHeight = maxHeight;
         Frame.Measure(new System.Windows.Size(Width, maxHeight));
         var width = (int)Math.Ceiling(Width * scale);

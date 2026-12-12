@@ -15,8 +15,51 @@ internal static class Tests
     private static int _count;
     private const string Full = "{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":62,\"windowDurationMins\":300,\"resetsAt\":1800000000},\"secondary\":{\"usedPercent\":10,\"windowDurationMins\":10080}}}";
     [STAThread]
-    private static int Main(string[] args) => args.Contains("--ui") ? UiTests.Run(args.Contains("--skip-shell-registration"))
+    private static int Main(string[] args) => args is ["--test-duplicate", var id] && Guid.TryParseExact(id, "N", out _)
+        ? DuplicateLaunch(id) : args.Contains("--stats-ui") ? StatisticsTests.Layout()
+        : args.Contains("--ui") ? UiTests.Run(args.Contains("--skip-shell-registration"))
         : args.Contains("--live") ? LiveCheck().GetAwaiter().GetResult() : RunAll().GetAwaiter().GetResult();
+    private static string TestInstanceName(string id) => "Local\\AIUsageOverview-test-" + id;
+
+    private static int DuplicateLaunch(string id)
+    {
+        var name = TestInstanceName(id);
+        using var mutex = new Mutex(false, name, out var first);
+        return !first && InstanceActivation.TryShow(name) ? 0 : 1;
+    }
+
+    private static void CheckDuplicateLaunch()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var name = TestInstanceName(id);
+        using (var mutex = new Mutex(false, name, out var first))
+        {
+            Check(first);
+            var requests = 0;
+            using (var activation = new InstanceActivation(name, reply =>
+            {
+                Interlocked.Increment(ref requests);
+                reply();
+            }))
+            {
+                for (int attempt = 1; attempt <= 2; attempt++)
+                {
+                    var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+                    if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                        start.ArgumentList.Add(typeof(Tests).Assembly.Location);
+                    start.ArgumentList.Add("--test-duplicate");
+                    start.ArgumentList.Add(id);
+                    using var child = Process.Start(start)!;
+                    Check(child.WaitForExit(6000) && child.ExitCode == 0 && Volatile.Read(ref requests) == attempt);
+                }
+                Check(!InstanceActivation.TryShow(name + "-other", 30));
+            }
+            Check(!InstanceActivation.TryShow(name, 30));
+        }
+        using var restarted = new Mutex(false, name, out var fresh);
+        Check(fresh);
+    }
+
     private static async Task<int> LiveCheck()
     {
         try
@@ -44,6 +87,39 @@ internal static class Tests
     {
         try
         {
+            Run("duplicate launches activate the existing process and release on exit", CheckDuplicateLaunch);
+            Run("bounded history, session totals and rolling rates", StatisticsTests.History);
+            Run("usage alert thresholds, mute, cooldown and reset", StatisticsTests.Alerts);
+            Run("notification settings round trip", StatisticsTests.Preferences);
+            Run("usage forecast follows report timestamps and respects resets", () =>
+            {
+                var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+                var now = start.AddMinutes(10);
+                var history = new UsageHistory();
+                var first = new UsageWindow(60, start.AddHours(2), 300);
+                var latest = first with { UsedPercent = 70 };
+                history.Observe("primary", first, start);
+                history.Observe("primary", latest, start.AddMinutes(2));
+                UsageTrend Trend() => history.Attach(new("primary", latest)).Trend!;
+                Check(Trend().Forecast(now).Pace is null);
+                history.Observe("primary", latest, now);
+                history.Observe("primary", latest, now);
+                history.Observe("secondary", first, now.AddMinutes(1));
+                Check(Trend().Latest == now && Trend().Started == start);
+                Check(Trend().Forecast(now).Pace == 60);
+                Check(Trend().Forecast(now).Limit == now.AddMinutes(30));
+                Check(Trend().Forecast(now.AddMinutes(20)).Pace is null);
+                history.Observe("primary", latest, start.AddMinutes(30));
+                Check(Trend().Forecast(start.AddMinutes(30)).Pace is null);
+                history.Observe("primary", first, start.AddMinutes(31));
+                Check(Trend().Started == start.AddMinutes(31));
+                history.Observe("primary", latest with { ResetsAt = start.AddHours(7) }, start.AddMinutes(40));
+                Check(Trend().Started == start.AddMinutes(40));
+                history.Observe("primary", latest with { UsedPercent = 100 }, now.AddHours(1));
+                Check(Trend().Forecast(now.AddHours(1)).Guidance.Contains("Limit reached"));
+                history.Clear();
+                Check(history.Attach(new("primary", latest)).Trend is null);
+            });
             Run("full read replaces missing secondary", () =>
             {
                 var old = Parse(Full).Apply(null, true);
@@ -160,7 +236,8 @@ internal static class Tests
                         !preferences.StripDesktopOnly && preferences.StripHoverDelay == UserPreferences.DefaultStripHoverDelay &&
                         preferences.HiddenProviders.Count == 0 && !preferences.DarkTheme && preferences.TextSizePercent == 100);
                     preferences.StripVisible = false; preferences.StripPosition = 0.37; preferences.StripWidth = 330;
-                    preferences.StripDesktopOnly = true; preferences.StripHoverDelay = 0;
+                    Check(preferences.StripYOffset == 0);
+                    preferences.StripDesktopOnly = true; preferences.StripHoverDelay = 0; preferences.StripYOffset = -4;
                     preferences.DarkTheme = true; preferences.TextSizePercent = 175;
                     preferences.HiddenProviders.Add(ClaudeUsageProvider.ProviderId);
                     preferences.LastUpdateCheckUtc = DateTimeOffset.Parse("2026-09-29T12:00:00Z");
@@ -170,7 +247,7 @@ internal static class Tests
                     Check(File.ReadAllText(previousTemporaryFile) == "previous save" && Directory.GetFiles(directory).Length == 2);
                     var next = new UserPreferences(path); next.Load();
                     Check(!next.StripVisible && next.RingEnabled && next.StripPosition == 0.37 && next.StripWidth == 330 &&
-                        next.StripDesktopOnly && next.StripHoverDelay == 0 &&
+                        next.StripDesktopOnly && next.StripHoverDelay == 0 && next.StripYOffset == -4 &&
                         next.DarkTheme && next.TextSizePercent == 175 &&
                         next.LastUpdateCheckUtc == preferences.LastUpdateCheckUtc &&
                         next.HiddenProviders.SetEquals([ClaudeUsageProvider.ProviderId]));
@@ -324,7 +401,7 @@ internal static class Tests
                     }
                 }
                 finally { root.Delete(recursive: true); }
-            });
+            }, timeoutSeconds: 15); // Three sequential PowerShell exports each have a four-second deadline.
             Run("connection diagnostics include only bounded sanitized log entries", () =>
             {
                 var path = Path.GetTempFileName();
@@ -479,6 +556,30 @@ internal static class Tests
                 var position = StripPlacement.PositionFor(work, width, left);
                 Check(StripPlacement.Place(work, width, position).X == left);
                 Check(StripPlacement.Place(new Rectangle(0, 0, 1000, 700), width, position).X > 0);
+            });
+            Run("strip offsets move down or crop the upper rows without rescaling", () =>
+            {
+                var work = new Rectangle(-1920, -200, 1920, 1040);
+                var now = DateTimeOffset.UtcNow;
+                ProviderView[] views = [CodexUsageProvider.ToView(PreviewRenderer.Sample, now), PreviewRenderer.ClaudeSample(now)];
+                foreach (var dpi in new[] { 96, 120, 144, 192 })
+                {
+                    var size = StripPlacement.SizeFor(work.Width, 210, dpi);
+                    var origin = StripPlacement.Place(work, size.Width, .37);
+                    Check(StripPlacement.VisibleBounds(work, size, .37, 0) == new Rectangle(origin, size));
+                    var down = StripPlacement.VisibleBounds(work, size, .37, 5);
+                    Check(down.Top == work.Top + 5 && down.Left == origin.X && down.Size == size);
+                    Check(StripPlacement.VisibleBounds(work, size, .37, -100).Height == 1);
+                    var half = StripPlacement.VisibleBounds(work, size, .37, -size.Height / 2);
+                    Check(half.Location == origin && half.Height * 2 == size.Height && half.Width == size.Width);
+                    using var full = new Bitmap(size.Width, size.Height);
+                    using var cropped = new Bitmap(half.Width, half.Height);
+                    using (var g = Graphics.FromImage(full)) StripRenderer.Draw(g, size, dpi / 96f, views, AppTheme.Light, 0);
+                    using (var g = Graphics.FromImage(cropped)) StripRenderer.Draw(g, size, dpi / 96f, views, AppTheme.Light, 0, -half.Height);
+                    for (int y = 0; y < half.Height; y++)
+                    for (int x = 0; x < half.Width; x++)
+                        Check(cropped.GetPixel(x, y) == full.GetPixel(x, y + half.Height));
+                }
             });
             Run("strip narrows on displays with less usable width and keeps its height", () =>
             {
@@ -769,7 +870,12 @@ internal static class Tests
     private static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static void Run(string name, Action test) { test(); Console.WriteLine("PASS " + name); _count++; }
-    private static async Task RunAsync(string name, Func<Task> test) { await test().WaitAsync(TimeSpan.FromSeconds(5)); Console.WriteLine("PASS " + name); _count++; }
+    private static async Task RunAsync(string name, Func<Task> test, int timeoutSeconds = 5)
+    {
+        await test().WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
+        Console.WriteLine("PASS " + name);
+        _count++;
+    }
     private static async Task Until(Func<bool> condition) { for (var i = 0; !condition(); i++) { if (i > 400) throw new TimeoutException(); await Task.Delay(5); } }
 
     internal sealed class FakeTransport(string result) : IRpcTransport
