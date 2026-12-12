@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # Main pushes run these jobs through increment-version.yml with the new release tag.
   push:
-    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
