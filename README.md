@@ -25,6 +25,8 @@ The portable app does not register itself in Windows Startup Apps. To start it w
 
 ### Usage estimates
 
+The **Pace** beside each reset time estimates the share of that allowance used per hour. Teal means your allowance should last until reset. Soft red means you may run out early. Hover over the pace to see the safe rate and what the color means. The label stays neutral while the app learns your pace or lacks a reset time. Stale readings have no pace label.
+
 Click the tray icon and select **Stats** beside Codex or Claude Code. **Overview** shows how much you have left and whether it should last until reset. Compare your current pace with the safe pace for each allowance. Closing the card collapses the statistics without clearing your usage history.
 
 Select **History** for charts and averages. Choose **1h**, **5h** (default), or **24h** for the chart. The solid line tracks the percentage used, from 0% at the bottom to 100% at the top. Vertical ticks mark confirmed resets. The dashed line projects current usage and the dotted line shows the pace that would use the remaining allowance at reset. The 15-minute and hourly averages appear once the app has enough readings for each period.

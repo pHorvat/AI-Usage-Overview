@@ -3,6 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:AIUsageOverview" Focusable="False">
     <UserControl.Resources>
+        <DataTemplate x:Key="PaceTemplate">
+            <TextBlock Text="{Binding Text}" Foreground="{Binding Ink}" Margin="8,0,0,0"
+                       FontSize="{DynamicResource SmallText}" FontWeight="SemiBold"
+                       Typography.NumeralAlignment="Tabular" ToolTip="{Binding Explanation}"
+                       AutomationProperties.HelpText="{Binding Explanation}" ToolTipService.InitialShowDelay="300" />
+        </DataTemplate>
         <Style x:Key="MetricLabelLayout" TargetType="DockPanel">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding StackMetrics, RelativeSource={RelativeSource AncestorType=local:ProviderCard}}" Value="True">
@@ -74,8 +80,7 @@
                     </Grid>
                     <ProgressBar x:Name="PrimaryMeter" Style="{DynamicResource Meter}" Margin="0,6,0,0" />
                     <DockPanel x:Name="PrimaryResetLine" Margin="0,5,0,0">
-                        <TextBlock x:Name="PrimaryStats" DockPanel.Dock="Right" Margin="8,0,0,0"
-                                   FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
+                        <ContentPresenter x:Name="PrimaryPace" DockPanel.Dock="Right" ContentTemplate="{StaticResource PaceTemplate}" />
                         <Path DockPanel.Dock="Left" Style="{DynamicResource LineIcon}" Data="{DynamicResource ResetIcon}"
                               Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,0,5,0" />
                         <TextBlock x:Name="PrimaryReset" Foreground="{DynamicResource MutedInk}"
@@ -111,12 +116,12 @@
                                     </Grid>
                                     <ProgressBar Style="{DynamicResource Meter}" Height="4" Margin="0,5,0,0"
                                                  Value="{Binding Remaining}" Foreground="{Binding Color}" AutomationProperties.Name="{Binding Label}" />
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Stats}" Visibility="{Binding StatsVisibility}"
-                                                   Margin="8,5,0,0" FontSize="{DynamicResource SmallText}" Foreground="{DynamicResource MutedInk}" />
+                                    <DockPanel Visibility="{Binding FooterVisibility}" Margin="0,5,0,0">
+                                        <ContentControl DockPanel.Dock="Right" Content="{Binding Pace}" Visibility="{Binding PaceVisibility}"
+                                                        Focusable="False" IsTabStop="False" ContentTemplate="{StaticResource PaceTemplate}" />
                                         <Path DockPanel.Dock="Left" Visibility="{Binding ResetVisibility}" Style="{DynamicResource LineIcon}" Data="{DynamicResource ResetIcon}"
-                                              Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,5,5,0" />
-                                        <TextBlock Text="{Binding Reset}" Visibility="{Binding ResetVisibility}" Margin="0,5,0,0" TextWrapping="Wrap" FontSize="{DynamicResource SmallText}"
+                                              Stroke="{DynamicResource ProviderDetailAccent}" Width="12" Height="12" Margin="0,0,5,0" />
+                                        <TextBlock Text="{Binding Reset}" TextWrapping="Wrap" FontSize="{DynamicResource SmallText}"
                                                    Foreground="{DynamicResource MutedInk}" />
                                     </DockPanel>
                                 </StackPanel>

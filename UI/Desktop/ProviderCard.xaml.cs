@@ -41,7 +41,6 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
         else CardChrome.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "CardSurface");
         ProviderName.Text = view.Name;
         PresentAccent(view.Accent, theme);
-        string Stats(AllowanceWindow window) => compact ? "" : $"{window.Reading.UsedPercent}% used";
 
         var headline = view.Windows.FirstOrDefault(window => window.Id == view.HeadlineId);
         var brush = DesktopTheme.Brush(theme.UsageColor(view, headline?.Reading));
@@ -49,8 +48,6 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
         if (headline is not null)
         {
             var primary = headline.Reading;
-            PrimaryStats.Text = Stats(headline);
-            PrimaryStats.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var label = UsageText.Window(primary);
             PrimaryLabel.Text = label;
             PrimaryPercentage.Text = $"{primary.Remaining}%";
@@ -60,6 +57,8 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
             PrimaryMeter.Height = summary ? 4 : 8;
             AutomationProperties.SetName(PrimaryMeter, label);
             PrimaryReset.Text = UsageText.Reset(primary.ResetsAt, now);
+            PrimaryPace.Content = compact ? null : PaceLabel.Create(headline, view, theme, now);
+            PrimaryPace.Visibility = PrimaryPace.Content is null ? Visibility.Collapsed : Visibility.Visible;
             PrimaryResetLine.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
         }
         Secondary.ItemsSource = summary && headline is not null ? null : view.Windows
@@ -68,7 +67,8 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
                 var detail = window.Reading;
                 return new AllowanceRow(UsageText.Window(detail), detail.Remaining,
                     detail.ResetsAt is { } reset ? UsageText.Reset(reset, now) : null,
-                    DesktopTheme.Brush(SecondaryColor(theme, view, detail)), Stats(window));
+                    DesktopTheme.Brush(SecondaryColor(theme, view, detail)),
+                    compact ? null : PaceLabel.Create(window, view, theme, now));
             }).ToArray();
 
         var recovery = compact ? null : view.Recovery;
@@ -150,10 +150,41 @@ internal sealed partial class ProviderCard : System.Windows.Controls.UserControl
         return theme.Dark && !theme.HighContrast && color == theme.Accent(100) ? Color.FromArgb(69, 158, 147) : color;
     }
 
-    private sealed record AllowanceRow(string Label, int Remaining, string? Reset, Brush Color, string Stats)
+    private sealed record AllowanceRow(string Label, int Remaining, string? Reset, Brush Color, PaceLabel? Pace)
     {
-        public Visibility StatsVisibility => Stats.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         public string Amount => $"{Remaining}%";
+        public Visibility FooterVisibility => Reset is null && Pace is null ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility PaceVisibility => Pace is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility ResetVisibility => Reset is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+}
+
+internal sealed record PaceLabel(string Text, Brush Ink, string Explanation)
+{
+    public static PaceLabel? Create(AllowanceWindow window, ProviderView view, AppTheme theme, DateTimeOffset now)
+    {
+        if (view.Stale || view.Status != ProviderStatus.Ready || window.Trend is not { } trend ||
+            !trend.Fresh(now) || window.Reading.Remaining == 0) return null;
+
+        var forecast = trend.Forecast(now);
+        const string meaning = "Pace estimates how much of this allowance you use per hour.";
+        var neutral = DesktopTheme.Brush(theme.Muted);
+        if (forecast.Pace is not double pace)
+            return new("Learning pace", neutral, meaning + "\nThe estimate needs at least 5 minutes of readings.");
+
+        var text = $"Pace {UsageForecast.Rate(pace)}";
+        if (forecast.Safe is not double safe)
+            return new(text, neutral, meaning + "\nNo reset time is available to compare against.");
+
+        var fast = pace > safe;
+        var verdict = fast ? "At this pace, you may run out before reset." : "At this pace, your allowance should last until reset.";
+        var explanation = $"{meaning}\n{verdict}\nSafe pace until reset: {UsageForecast.Rate(safe)}.";
+        if (theme.HighContrast) return new(text, neutral, explanation);
+
+        var accent = theme.Accent(fast ? 0 : 100);
+        var muted = theme.Muted;
+        static int Tint(int channel, int accent) => (channel + 2 * accent) / 3;
+        var ink = Color.FromArgb(Tint(muted.R, accent.R), Tint(muted.G, accent.G), Tint(muted.B, accent.B));
+        return new(text, DesktopTheme.Brush(ink), explanation);
     }
 }

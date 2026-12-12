@@ -170,10 +170,22 @@ internal static class StatisticsTests
             Check(card.ToggleStats.Visibility == Visibility.Visible);
             panel.Present([view], theme, now, scale, true);
             Check(card.ToggleStats.Visibility == Visibility.Collapsed);
+            Check(card.PrimaryPace.Visibility == Visibility.Collapsed);
         }
         var first = Sample(new UsageHistory(), now, 26, now.AddHours(4.5));
         var learning = new ChartRow(first.Trend!, now, 1, AppTheme.Night, view);
         Check(!learning.HasHistory && !learning.Averages.Any());
+        Check(PaceLabel.Create(first, view, AppTheme.Night, now)?.Text == "Learning pace");
+        var fast = PaceLabel.Create(view.Windows[0], view, AppTheme.Night, now)!;
+        var slowHistory = new UsageHistory();
+        Sample(slowHistory, now.AddMinutes(-10), 25, now.AddHours(4));
+        var slow = Sample(slowHistory, now, 26, now.AddHours(4));
+        var safe = PaceLabel.Create(slow, view, AppTheme.Night, now)!;
+        Check(safe.Text == "Pace 6%/hr" && safe.Explanation.Contains("should last until reset"));
+        Check(fast.Explanation.Contains("run out before reset") && fast.Explanation.Contains("10%/hr"));
+        Check(fast.Ink.ToString() != safe.Ink.ToString());
+        Check(PaceLabel.Create(slow, view with { Stale = true }, AppTheme.Night, now) is null);
+        Check(PaceLabel.Create(slow, view, AppTheme.Night, now.AddMinutes(20)) is null);
         Check(learning.Metrics.Count() == 2 && learning.Metrics.All(m => m.Value != "—"));
         var settings = new SettingsDialog(new("Show top indicator"), new("Show usage ring"), new("Open Startup folder"),
             new("Windows startup settings"), new("Refresh now"), new("Move top indicator"), new("Connect ChatGPT"),
