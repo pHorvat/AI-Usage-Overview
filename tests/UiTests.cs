@@ -436,7 +436,7 @@ internal static class UiTests
             LastUpdateCheckUtc = DateTimeOffset.UtcNow.AddMinutes(-5)
         };
         var claude = new ClaudeSetup(Path.Combine(fixture.FullName, "claude"), Path.Combine(fixture.FullName, "export"));
-        claude.Install();
+
         var updateChecks = 0;
         var updateResult = new TaskCompletionSource<ReleaseUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktopForeground = false;
@@ -486,7 +486,7 @@ internal static class UiTests
             var saved = new UserPreferences(preferencesPath);
             saved.Load();
             check(!WpfText(popup.Card).Contains("Claude Code") && context.FindProvider(ClaudeUsageProvider.ProviderId) is not null &&
-                saved.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId) && File.Exists(claude.ScriptPath) && File.Exists(claude.SettingsPath),
+                saved.HiddenProviders.Contains(ClaudeUsageProvider.ProviderId) && !File.Exists(claude.ScriptPath) && !File.Exists(claude.SettingsPath),
                 "Hide persists and removes the waiting provider from the card while preserving its setup");
             var trayCardBounds = popup.Bounds;
             ClickWpf(popup.Card.SettingsButton);
@@ -614,8 +614,8 @@ internal static class UiTests
             check(diagnostics.IsVisible && diagnostics.Owner == settings && diagnostics.ReportText.IsReadOnly,
                 "Settings opens an owned window with a reviewable diagnostic report");
             ClickWpf(diagnostics.CheckClaude);
-            check(diagnostics.ReportText.Text.Contains("No local report was found") &&
-                !diagnostics.ReportText.Text.Contains(fixture.FullName), "Claude diagnostics explain the missing export without showing local paths");
+            check(diagnostics.ReportText.Text.Contains("No local Claude Code usage file found") &&
+                !diagnostics.ReportText.Text.Contains(fixture.FullName), "Claude diagnostics explain the missing usage file without showing local paths");
             initial.ReadErrorsRemaining = 2;
             ClickWpf(diagnostics.TestCodex);
             Until(() => State().Status == ConnectionStatus.Retrying && diagnostics.TestCodex.IsEnabled);

@@ -37,8 +37,8 @@ internal static class PreviewRenderer
             [CodexUsageProvider.ToView(pair.Value, now, pair.Value.Status == ConnectionStatus.Retrying
                 ? new RecoveryInfo("Codex did not answer the allowance request in time.", false, now.AddSeconds(15)) : null)]);
         scenarios["normal"] = [scenarios["normal"][0] with { NextRefreshAt = now.AddMinutes(5) }];
-        var waiting = new ProviderView("Claude Code", ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
-            ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
+        var waiting = new ProviderView("Claude Code", ProviderStatus.Waiting, "No recent Claude usage found.", [], "five_hour",
+            Accent: UsageAccent.Orange);
         scenarios.Add("setup", []);
         scenarios.Add("claude-only", [ClaudeSample(now)]);
         scenarios.Add("claude-waiting", [waiting]);
@@ -58,7 +58,7 @@ internal static class PreviewRenderer
         var move = new ToolStripMenuItem("Move top indicator…");
         var connect = new ToolStripMenuItem("Connect ChatGPT…");
         var codex = new ToolStripMenuItem("Disable Codex");
-        var claude = new ToolStripMenuItem("Set up Claude Code");
+        var claude = new ToolStripMenuItem("Enable Claude Code");
         var exit = new ToolStripMenuItem("Exit");
         menu.Items.AddRange([visibility, ring, startupFolder, startup, refresh, move, connect, codex, claude, exit]);
         var version = $"Version {AppVersion.Display(typeof(PreviewRenderer).Assembly.GetName().Version)}";

@@ -21,6 +21,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     public static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIUsageOverview");
     public static string LegacyDataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsageNotch");
     private readonly string _path = path ?? Path.Combine(DataDirectory, "preferences.json");
+    private string FallbackPath => _path + ".local";
     private readonly string? _previousPath = previousPath ?? (path is null ? Path.Combine(DataDirectory, "settings.json") : null);
     private readonly string? _legacyPath = legacyPath ?? (path is null ? Path.Combine(LegacyDataDirectory, "settings.json") : null);
     private JsonObject _data = new();
@@ -41,9 +42,9 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
     {
         try
         {
-            var source = _path;
+            var source = File.Exists(FallbackPath) ? FallbackPath : _path;
             var importLegacy = false;
-            if (!File.Exists(_path))
+            if (!File.Exists(source))
             {
                 if (_previousPath is not null && File.Exists(_previousPath)) source = _previousPath;
                 else if (_legacyPath is not null && File.Exists(_legacyPath))
@@ -85,7 +86,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
                     System.Globalization.DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
             EnabledProviders = importLegacy ? [CodexUsageProvider.ProviderId] : ReadProviders("enabledProviders");
             HiddenProviders = ReadProviders("hiddenProviders") ?? new(StringComparer.Ordinal);
-            if (source != _path) Save();
+            if (source != _path && source != FallbackPath) Save();
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -134,8 +135,14 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
             }
 
             operation = "settings-replace";
-            if (File.Exists(_path)) File.Replace(temporary, _path, destinationBackupFileName: null);
-            else File.Move(temporary, _path);
+            // Some Windows profiles allow new files but protect an existing preferences file.
+            if (File.Exists(FallbackPath)) File.Replace(temporary, FallbackPath, null);
+            else if (!File.Exists(_path)) File.Move(temporary, _path);
+            else
+            {
+                try { File.Replace(temporary, _path, null); }
+                catch (UnauthorizedAccessException) { File.Move(temporary, FallbackPath); }
+            }
             temporary = null;
             return true;
         }

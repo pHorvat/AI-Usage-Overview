@@ -5,11 +5,52 @@ namespace AIUsageOverview;
 
 internal sealed record ClaudeReport(DateTimeOffset ReportedAt, IReadOnlyList<AllowanceWindow> Windows)
 {
+    public bool FromCache { get; init; }
+    public string? Account { get; init; }
     public DateTimeOffset SeenAt { get; init; } = ReportedAt;
     public bool IsExpired(DateTimeOffset now) => now - ReportedAt > TimeSpan.FromDays(7);
     public bool IsStale(DateTimeOffset now) => now - ReportedAt >= TimeSpan.FromMinutes(20);
     public IEnumerable<AllowanceWindow> ActiveWindows(DateTimeOffset now) =>
         Windows.Where(window => window.Reading.ResetsAt is not { } reset || reset > now);
+
+    public static ClaudeReport? ReadCache(Stream stream, DateTimeOffset now, out bool hasCache)
+    {
+        if (stream.Length > 8 * 1024 * 1024) throw new InvalidDataException("Claude config is too large.");
+        using var document = JsonDocument.Parse(stream);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid Claude config.");
+        hasCache = root.TryGetProperty("cachedUsageUtilization", out var cache);
+        if (!hasCache || cache.ValueKind != JsonValueKind.Object) return null;
+
+        var account = root.TryGetProperty("oauthAccount", out var auth) && auth.ValueKind == JsonValueKind.Object
+            ? AccountId(auth) : null;
+        if (AccountId(cache) is { } owner && owner != account) return null;
+        if (!cache.TryGetProperty("fetchedAtMs", out var fetched) || fetched.ValueKind != JsonValueKind.Number ||
+            !fetched.TryGetInt64(out var ms) || ms <= 0 || ms > now.AddMinutes(2).ToUnixTimeMilliseconds() ||
+            !cache.TryGetProperty("utilization", out var usage) || usage.ValueKind != JsonValueKind.Object) return null;
+
+        var result = new List<AllowanceWindow>(2);
+        ReadWindow("five_hour", 300);
+        ReadWindow("seven_day", 10080);
+        return result.Count == 0 ? null : new(DateTimeOffset.FromUnixTimeMilliseconds(ms), result) { Account = account, FromCache = true };
+
+        static string? AccountId(JsonElement obj) =>
+            obj.TryGetProperty("accountUuid", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
+
+        void ReadWindow(string name, long duration)
+        {
+            if (!usage.TryGetProperty(name, out var item) || item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("utilization", out var used) || used.ValueKind != JsonValueKind.Number ||
+                !used.TryGetDouble(out var percent) || percent is < 0 or > 100) return;
+            DateTimeOffset? reset = null;
+            if (item.TryGetProperty("resets_at", out var raw) && raw.ValueKind != JsonValueKind.Null)
+            {
+                if (raw.ValueKind != JsonValueKind.String || !raw.TryGetDateTimeOffset(out var value)) return;
+                reset = value;
+            }
+            result.Add(new(name, new UsageWindow((int)Math.Round(percent, MidpointRounding.AwayFromZero), reset, duration)));
+        }
+    }
 
     public static ClaudeReport Read(string path, DateTimeOffset now)
     {
@@ -66,8 +107,8 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
     public ProviderView View(DateTimeOffset now)
     {
         if (_report is not { } report || report.IsExpired(now))
-            return new(Name, ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
-                ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
+            return new(Name, ProviderStatus.Waiting, "No recent Claude usage found.", [], "five_hour",
+                Accent: UsageAccent.Orange);
         var windows = report.ActiveWindows(now).ToArray();
         var age = report.SeenAt > report.ReportedAt && now - report.SeenAt < TimeSpan.FromMinutes(3)
             ? $"Connected · usage last changed {UsageText.Age(report.ReportedAt, now)}"
@@ -83,7 +124,18 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
         _nextCheck = DateTimeOffset.UtcNow.AddSeconds(3);
         try
         {
-            var report = ClaudeReport.Read(setup.ReportPath, DateTimeOffset.UtcNow);
+            var report = setup.ReadLatest(DateTimeOffset.UtcNow);
+            if (report is null || _report?.Account != report.Account || _report?.FromCache != report.FromCache)
+            {
+                var hadReport = _report is not null;
+                _report = null;
+                _history.Clear();
+                if (report is null)
+                {
+                    if (hadReport) Changed?.Invoke();
+                    return;
+                }
+            }
             if (_report is { } known && report.ReportedAt <= known.ReportedAt)
             {
                 if (report.ReportedAt == known.ReportedAt && report.SeenAt > known.SeenAt)
@@ -96,13 +148,6 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
             foreach (var window in report.Windows)
                 _history.Observe(window.Id, window.Reading, report.ReportedAt);
             _report = report with { Windows = report.Windows.Select(_history.Attach).ToArray() };
-            Changed?.Invoke();
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            if (_report is null) return;
-            _report = null;
-            _history.Clear();
             Changed?.Invoke();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -131,84 +176,59 @@ internal sealed class ClaudeSetup(string? configDirectory = null, string? dataDi
     public string ReportPath => Path.Combine(_dataDirectory, "usage.json");
     public string Command => $"powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File \"{ScriptPath}\"";
 
-    public string CheckExport(DateTimeOffset now)
+    private string CachePath
     {
-        const string SendPrompt = "Send a prompt in a signed-in Claude Code session, then check again.";
+        get
+        {
+            var local = Path.Combine(_configDirectory, ".claude.json");
+            if (configDirectory is not null || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")) ||
+                File.Exists(local)) return local;
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude.json");
+        }
+    }
+
+    public bool HasUsageSource => File.Exists(CachePath) || File.Exists(ReportPath);
+
+    public ClaudeReport? ReadLatest(DateTimeOffset now)
+    {
+        // Prefer Claude's own account-scoped data. Older installations may only have the export.
         try
         {
-            var report = ClaudeReport.Read(ReportPath, now);
-            var age = UsageText.Age(report.ReportedAt, now);
-            if (report.SeenAt > report.ReportedAt && now - report.SeenAt < TimeSpan.FromMinutes(3))
-                return $"The helper ran {UsageText.Age(report.SeenAt, now)}. Quota last changed {age}. {SendPrompt}";
-            if (report.IsExpired(now) || !report.ActiveWindows(now).Any())
-                return $"The local report is readable, but its allowance has expired. {SendPrompt}";
-            if (report.IsStale(now))
-                return $"The local report is readable. Last reported {age}. {SendPrompt}";
-            return $"The local usage report is readable. Last reported {age}.";
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            if (!File.Exists(ScriptPath))
-                return "No local export helper was found. Use Set up Claude Code in Settings.";
-            try
+            var path = CachePath;
+            if (File.Exists(path))
             {
-                var (settings, _) = ReadSettings();
-                return settings["statusLine"] switch
-                {
-                    null => $"No report or user-level status line was found. Check whether the active status line runs the export helper. {SendPrompt}",
-                    { } status when IsOwned(status) => $"The user-level export is configured. No local report was found. {SendPrompt}",
-                    _ => $"A custom user-level status line was found. Check that the active command passes its input to the export helper. {SendPrompt}"
-                };
-            }
-            catch (Exception settingsError) when (settingsError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-            {
-                return "The export helper exists. Claude Code’s user-level settings could not be read.";
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var report = ClaudeReport.ReadCache(stream, now, out var hasCache);
+                if (hasCache) return report;
             }
         }
-        catch (Exception error) when (error is JsonException or InvalidDataException)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { }
+        try { return File.Exists(ReportPath) ? ClaudeReport.Read(ReportPath, now) : null; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
+    public string CheckUsage(DateTimeOffset now)
+    {
+        try
         {
-            return $"The local usage report contains invalid or unsupported data. {SendPrompt}";
+            var report = ReadLatest(now);
+            if (report is null) return File.Exists(CachePath)
+                ? "Claude Code has no matching account usage. Checking automatically."
+                : "No local Claude Code usage file found. Checking automatically.";
+            var source = report.FromCache ? "Claude Code cache" : "Legacy export";
+            var state = report.IsExpired(now) || !report.ActiveWindows(now).Any() ? "expired" :
+                report.IsStale(now) ? "stale" : "current";
+            return $"{source} is {state}. Last reported {UsageText.Age(report.ReportedAt, now)}.";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            return "The local usage report could not be opened. Check again or verify that the app can read its local data folder.";
+            return "Claude Code usage could not be read. Retrying automatically.";
         }
-    }
-
-    public bool IsInstalled => File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude.exe")) ||
-        File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm", "claude.cmd")) ||
-        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(directory => directory.Trim('"'))
-            .Any(directory => File.Exists(Path.Combine(directory, "claude.exe")) || File.Exists(Path.Combine(directory, "claude.cmd")));
-
-    public bool HasCustomStatusLine()
-    {
-        var (settings, _) = ReadSettings();
-        return settings["statusLine"] is { } status && !IsOwned(status);
-    }
-
-    public void Install()
-    {
-        var (settings, original) = ReadSettings();
-        if (settings["statusLine"] is { } status && !IsOwned(status))
-            throw new InvalidOperationException("Claude Code already has a custom status line.");
-        InstallScript();
-        if (JsonNode.DeepEquals(settings["statusLine"], OwnedStatusLine())) return;
-        settings["statusLine"] = OwnedStatusLine();
-        SaveSettings(settings, original);
-    }
-
-    public void InstallScript()
-    {
-        Directory.CreateDirectory(_dataDirectory);
-        using var input = typeof(ClaudeSetup).Assembly.GetManifestResourceStream("ClaudeStatusLine.ps1")
-            ?? throw new InvalidOperationException("The Claude Code helper was not packaged.");
-        using var reader = new StreamReader(input);
-        AtomicWrite(ScriptPath, reader.ReadToEnd());
     }
 
     public void Disconnect()
     {
+        if (!File.Exists(ScriptPath) && !File.Exists(ReportPath)) return;
         if (Directory.Exists(_dataDirectory))
         {
             var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;

@@ -26,7 +26,6 @@
     <Using Include="System.Net.Http" />
     <Compile Remove="tests\**\*.cs" />
     <InternalsVisibleTo Include="AIUsageOverview.Tests" />
-    <EmbeddedResource Include="Integration\ClaudeStatusLine.ps1" LogicalName="ClaudeStatusLine.ps1" />
     <AssemblyMetadata Include="UsageOverviewEdition" Value="$(UsageOverviewEdition)" />
   </ItemGroup>
 </Project>

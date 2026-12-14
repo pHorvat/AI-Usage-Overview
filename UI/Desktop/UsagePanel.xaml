@@ -54,7 +54,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="SetupClaude" Content="Set up Claude Code" Style="{DynamicResource Action}" />
+                            <Button x:Name="SetupClaude" Content="Enable Claude Code" Style="{DynamicResource Action}" />
                             <Button Grid.Column="1" x:Name="HideClaude" Content="Hide" AutomationProperties.Name="Hide Claude Code"
                                     Style="{DynamicResource QuietAction}" />
                         </Grid>

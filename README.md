@@ -20,7 +20,7 @@ Lite and standalone share one running instance per Windows user session. Launchi
 The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** under **Settings → Start at sign-in** or in the tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
-- **Claude Code.** Choose **Manage tools → Set up Claude Code**. Confirm the local export setup, then use a signed-in Claude Code session. Anthropic documents the 5-hour and 7-day status-line fields on Pro, Max, and Ultra after the first API response. The app shows **Waiting for Claude Code activity** until a quota report arrives. [Claude Code status line documentation](https://code.claude.com/docs/en/statusline)
+- **Claude Code.** On first launch the app detects Claude Code’s local usage file. You can also choose **Manage tools → Enable Claude Code**. The app reads the saved 5-hour and 7-day limits automatically. No prompt, terminal command, or status-line setup is required.
 - **Both.** Once you enable both providers, the card shows separate Codex and Claude Code sections. Codex stays on the left half of the tray ring and top strip. Claude Code stays on the right. **Manage tools** lets you disable either provider.
 
 ### Usage estimates
@@ -43,27 +43,13 @@ Open **Settings → Notifications** to change the low and critical thresholds (2
 
 Each alert type is sent at most once per allowance cycle. A 30-minute cooldown separates warnings for the same window, except that a critical alert can appear immediately. Notification preferences are saved in the app’s preferences file. Usage history and notification history stay in memory.
 
-### Repairing Claude Code reporting
+### Claude Code usage
 
-If Claude is enabled but hidden or no longer updating, choose **Manage tools → Repair Claude Code setup**. This shows Claude again, reinstalls the helper and upgrades the app's original status line. Open a new signed-in Claude Code terminal session and send a prompt. Check **Settings → Diagnostics** for the latest report.
+Launching the app with `--show-claude` when it is closed enables Claude Code and makes the card visible.
 
-The default status line requests a run every 60 seconds while Claude Code is open. The app checks the local file about every three seconds. **Connected** means the helper recently received quota fields. Claude Code can repeat cached values, so the app tracks helper activity separately and keeps the original quota timestamp for forecasts and stale warnings.
+The app checks for Claude Code’s saved `cachedUsageUtilization` every three seconds, including while the terminal is closed. It reads `%USERPROFILE%\.claude.json` or the configuration directory’s `.claude.json` when present. A custom `CLAUDE_CONFIG_DIR` must be visible to the tray app. The cache is an internal Claude Code format and can vary by version. The tray app cannot force Claude to fetch new data. It keeps Claude’s original fetch time and marks readings stale after 20 minutes.
 
-### Existing Claude Code status lines
-
-If you already use a custom status-line command, setup installs the export script and copies its command. Keep your current command and pass the same JSON it reads to the export script as an additional step. Keep printing your current status-line output. To request periodic runs, add `"refreshInterval": 60` inside your existing `statusLine` object.
-
-For a PowerShell status line, pass the input to the export command and use the same variable to render your existing output.
-
-```powershell
-$payload = [Console]::In.ReadToEnd()
-$payload | powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$env:LOCALAPPDATA\AIUsageOverview\claude-code\status-line.ps1"
-# Render your current status line from $payload.
-```
-
-In a Bash status line, pipe the captured JSON to the copied command with `printf '%s' "$payload"`. The export command uses process-scoped `RemoteSigned` for the locally generated script. Windows Group Policy settings still apply.
-
-The default setup edits the user-level Claude Code settings file. If a project or managed setting takes precedence, use the export step within the effective status line where permitted. To disconnect, use **Disable Claude Code**. If you added the export step yourself, remove that call from your status-line script as well. If you changed the app-created status line after setup, check your settings and remove the export call manually.
+**Manage tools → Show and refresh Claude Code** reveals a hidden card and rereads the file. **Settings → Diagnostics** reports missing, stale or unreadable data. The app leaves custom status lines alone. Older installations can still read an existing export when the configuration file lacks a usage cache.
 
 ## Read and control the indicator
 
@@ -79,7 +65,7 @@ The default setup edits the user-level Claude Code settings file. If a project o
 
 The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and has an orange starburst badge, card accents, and strip segment. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
-**Refresh now** requests a fresh Codex reading and reloads the latest local Claude report. The Claude reading is labeled **Last reported**. Repeating the same status-line data keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
+**Refresh now** requests a fresh Codex reading and rereads the local Claude cache. The Claude reading is labeled **Last reported**. Rereading an unchanged file keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
 
 In **Settings → Display**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
 
@@ -103,16 +89,16 @@ To move from a legacy executable name, exit the running copy from its tray menu 
 
 ## Data and privacy
 
-Codex authenticates and requests quota through its installed app-server. The app keeps the Codex reading in memory. Claude Code sends quota fields to a local helper through its status line. The helper keeps one sanitized snapshot with usage percentages, reset timestamps, and a report time. Tools handle their own sign-in. The app uses GitHub's public release API for update checks.
+Codex authenticates and requests quota through its installed app-server. The app keeps the Codex reading in memory. Claude Code usage stays in memory. The app reads quota data and checks account identity locally without copying sign-in credentials or launching Claude Code. Tools handle their own sign-in. The app uses GitHub's public release API for update checks.
 
-The app stores preferences, Claude data, and sanitized diagnostics under `%LocalAppData%\AIUsageOverview`. Upgrades import settings from `%LocalAppData%\CodexUsageNotch` when needed. The legacy settings file remains available for rollback. To uninstall, disable the Claude Code integration in the app and any startup entry in Windows, exit the app, and delete the executable. You can then remove the app's local data folder.
+The app stores preferences, legacy Claude exports, and sanitized diagnostics under `%LocalAppData%\AIUsageOverview`. If Windows denies replacement of `preferences.json`, the app saves settings to `preferences.json.local` and uses that file on subsequent launches. Upgrades import settings from `%LocalAppData%\CodexUsageNotch` when needed. The legacy settings file remains available for rollback. To uninstall, disable the Claude Code integration in the app and any startup entry in Windows, exit the app, and delete the executable. You can then remove the app's local data folder.
 
 ## Troubleshooting
 
 - **Connection diagnostics.** In the usage card, open **Settings → Diagnostics** to test Codex or inspect the local Claude Code report. Review the report, then use **Copy diagnostics** and **Report an issue** to share it on GitHub.
 - **Codex missing.** Install a Windows Codex CLI or expose its underlying `codex.exe` on PATH. The app also checks common installation folders and the OpenAI VS Code extension.
 - **Codex connection interrupted.** Check the card for retry details. **Refresh now** retries immediately.
-- **Claude is still waiting.** Check that Claude Code is signed in to a supported subscription and that the export command is part of the effective status line. Use Claude Code normally to get an API response. Workspace trust and managed settings can affect whether the command runs. See the [Claude Code status-line troubleshooting guide](https://code.claude.com/docs/en/statusline#troubleshoot).
+- **Claude is still waiting.** The app needs a Claude Code usage cache for the same Windows profile and account. A remote terminal, WSL, or a separate configuration directory may have its own cache.
 - **Tray icon hidden.** Check Windows’ notification overflow and select **Show top indicator** if you want the strip visible.
 - **Release blocked by antivirus.** Leave the block in place and ask your antivirus vendor to review the release.
 - **Update folder is read-only.** Download the matching edition and replace the old copy after exiting it, or move to a location you can write to.
@@ -128,7 +114,7 @@ dotnet run --project AIUsageOverview.csproj -c Release
 dotnet run --project AIUsageOverview.csproj -c Release -- --render-previews .\build\previews
 ```
 
-Core tests use local fixtures, including a real Windows PowerShell invocation with synthetic Claude status-line data. Desktop tests exercise tray and window behavior and briefly move the pointer. The preview command checks text layout for setup, single-tool, and dual-tool states across themes, DPI, and text scales. For a read-only check of your own signed-in Codex installation, run `dotnet run --project tests\AIUsageOverview.Tests.csproj -c Release -- --live`.
+Core tests use local fixtures, including synthetic Claude Code usage cache and legacy report data. Desktop tests exercise tray and window behavior and briefly move the pointer. The preview command checks text layout for setup, single-tool, and dual-tool states across themes, DPI, and text scales. For a read-only check of your own signed-in Codex installation, run `dotnet run --project tests\AIUsageOverview.Tests.csproj -c Release -- --live`.
 
 ```powershell
 .\build\build-release.bat

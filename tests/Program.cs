@@ -286,6 +286,28 @@ internal static class Tests
                 }
                 finally { root.Delete(recursive: true); }
             });
+            Run("visibility persists when the original preferences are read-only", () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-readonly-");
+                var path = Path.Combine(root.FullName, "preferences.json");
+                try
+                {
+                    File.WriteAllText(path, """{"hiddenProviders":["claude-code"],"stripWidth":330}""");
+                    File.SetAttributes(path, FileAttributes.ReadOnly);
+                    var prefs = new UserPreferences(path);
+                    prefs.Load();
+                    Check(prefs.HiddenProviders.Remove("claude-code") && prefs.Save());
+                    var reloaded = new UserPreferences(path);
+                    reloaded.Load();
+                    Check(reloaded.HiddenProviders.Count == 0 && reloaded.StripWidth == 330 && reloaded.Save());
+                    Check(File.ReadAllText(path).Contains("claude-code"));
+                }
+                finally
+                {
+                    File.SetAttributes(path, FileAttributes.Normal);
+                    root.Delete(recursive: true);
+                }
+            });
             Run("preferences migrate the older settings file without replacing it", () =>
             {
                 var root = Directory.CreateTempSubdirectory("usage-preferences-");
@@ -335,90 +357,71 @@ internal static class Tests
                 await coordinator.DisposeAsync();
                 Check(first.Disposed && second.Disposed && third.Disposed);
             });
-            await RunAsync("Claude bridge upgrades owned settings and separates helper activity from quota changes", async () =>
+            await RunAsync("Claude reads /usage automatically without a helper, prompt or settings changes", async () =>
             {
                 var root = Directory.CreateTempSubdirectory("usage-claude-");
                 try
                 {
-                    var setup = new ClaudeSetup(Path.Combine(root.FullName, "config"), Path.Combine(root.FullName, "data"));
-                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("No local export helper"));
-                    setup.Install();
-                    var owned = File.ReadAllText(setup.SettingsPath);
-                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("No local report was found"));
-                    using (var settings = JsonDocument.Parse(owned))
-                    {
-                        Check(settings.RootElement.GetProperty("statusLine").GetProperty("command").GetString() == setup.Command);
-                        Check(settings.RootElement.GetProperty("statusLine").GetProperty("refreshInterval").GetInt32() == 60);
-                    }
-                    var legacy = JsonSerializer.Serialize(new { statusLine = new { type = "command", command = setup.Command } });
-                    File.WriteAllText(setup.SettingsPath, legacy);
-                    setup.Install();
-                    Check(File.ReadAllText(setup.SettingsPath) == owned);
-                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}},"cwd":"not-exported"}""");
-                    var first = File.ReadAllText(setup.ReportPath);
-                    Check(!first.Contains("not-exported"));
-                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}}}""");
-                    Check(first == File.ReadAllText(setup.ReportPath));
-                    var old = DateTimeOffset.UtcNow.AddMinutes(-25);
-                    var cached = System.Text.Json.Nodes.JsonNode.Parse(first)!;
-                    cached["reportedAt"] = old.ToString("O");
-                    File.WriteAllText(setup.ReportPath, cached.ToJsonString());
-                    await using var provider = new ClaudeUsageProvider(setup, () => { });
-                    provider.Refresh();
-                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}}}""");
-                    provider.Refresh();
-                    var unchanged = provider.View(DateTimeOffset.UtcNow);
-                    Check(unchanged.Stale && unchanged.ObservedAt == old && unchanged.StatusText.Contains("Connected"));
-                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("helper ran"));
-                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":42.5,"resets_at":"not-exported"}}}""");
-                    var raw = File.ReadAllText(setup.ReportPath);
-                    Check(raw != first && !raw.Contains("not-exported"));
-                    var now = DateTimeOffset.UtcNow;
-                    Check(setup.CheckExport(now).Contains("The local usage report is readable"));
-                    Check(setup.CheckExport(now.AddDays(8)).Contains("allowance has expired"));
-                    using (var stream = File.OpenRead(setup.ReportPath))
-                    {
-                        var report = ClaudeReport.Read(stream, now);
-                        Check(report.Windows.Count == 1 && report.Windows[0].Reading.Remaining == 57 && report.Windows[0].Reading.ResetsAt is null);
-                    }
-                    provider.Refresh();
-                    var view = provider.View(now);
-                    Check(view.Primary?.Remaining == 57 && view.Accent == UsageAccent.Orange && provider.View(now.AddHours(1)).Stale);
-                    Check(provider.View(now.AddDays(8)) is { Status: ProviderStatus.Waiting, Accent: UsageAccent.Orange });
-                    var custom = """{"statusLine":{"type":"command","command":"keep existing"},"other":true}""";
+                    var setup = new ClaudeSetup(root.FullName, Path.Combine(root.FullName, "data"));
+                    var path = Path.Combine(root.FullName, ".claude.json");
+                    var custom = """{"statusLine":{"type":"command","command":"keep existing"}}""";
                     File.WriteAllText(setup.SettingsPath, custom);
-                    Check(setup.HasCustomStatusLine());
-                    Throws<InvalidOperationException>(setup.Install);
-                    File.Delete(setup.ReportPath);
-                    Check(setup.CheckExport(now).Contains("A custom user-level status line was found"));
-                    File.WriteAllText(setup.ReportPath, "{invalid");
-                    Check(setup.CheckExport(now).Contains("invalid or unsupported data"));
+                    await using var provider = new ClaudeUsageProvider(setup, () => throw new Exception());
+                    var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    provider.Refresh();
+                    Check(!setup.HasUsageSource && provider.View(now).Status == ProviderStatus.Waiting);
+                    string Sample(string account, string owner, DateTimeOffset fetched, double used) =>
+                        JsonSerializer.Serialize(new
+                        {
+                            oauthAccount = new { accountUuid = account },
+                            cachedUsageUtilization = new
+                            {
+                                accountUuid = owner, fetchedAtMs = fetched.ToUnixTimeMilliseconds(),
+                                utilization = new
+                                {
+                                    five_hour = new { utilization = used, resets_at = now.AddHours(1) },
+                                    seven_day = new { utilization = 15, resets_at = now.AddDays(3) }
+                                }
+                            }
+                        });
+                    File.WriteAllText(path, Sample("one", "one", now.AddMinutes(-25), 42.5));
+                    provider.Tick(now.AddSeconds(5));
+                    var view = provider.View(now);
+                    Check(setup.HasUsageSource && view.Primary?.Remaining == 57 && view.Stale);
+                    Check(view.Details.Single().Remaining == 85 && view.ObservedAt == now.AddMinutes(-25));
+                    Check(setup.CheckUsage(now).Contains("stale"));
+                    File.WriteAllText(path, "{");
+                    provider.Refresh();
+                    Check(provider.View(now).Primary?.Remaining == 57);
+                    File.WriteAllText(path, Sample("one", "one", now, 63));
+                    provider.Resume();
+                    Check(provider.View(now).Primary?.Remaining == 37 && !provider.View(now).Stale);
+                    Check(provider.View(now.AddHours(2)).Primary is null && provider.View(now.AddHours(2)).Details.Any());
+                    File.WriteAllText(path, Sample("two", "one", now, 63));
+                    provider.Refresh();
+                    Check(provider.View(now).Windows.Count == 0);
+                    File.WriteAllText(path, Sample("two", "two", now, 101));
+                    provider.Refresh();
+                    Check(provider.View(now).Primary is null && provider.View(now).Details.Single().Remaining == 85);
+                    File.Delete(path);
+                    provider.Refresh();
+                    Check(provider.View(now).Windows.Count == 0 && !File.Exists(setup.ScriptPath));
+                    Directory.CreateDirectory(Path.GetDirectoryName(setup.ReportPath)!);
+                    File.WriteAllText(setup.ReportPath, JsonSerializer.Serialize(new
+                    {
+                        schema = 1, reportedAt = now, windows = new { five_hour = new { used = 40 } }
+                    }));
+                    File.WriteAllText(path, "{}");
+                    provider.Refresh();
+                    Check(provider.View(now).Primary?.Remaining == 60);
+                    File.WriteAllText(path, Sample("two", "one", now, 63));
+                    provider.Refresh();
+                    Check(provider.View(now).Windows.Count == 0);
                     setup.Disconnect();
                     Check(File.ReadAllText(setup.SettingsPath) == custom && !File.Exists(setup.ReportPath));
-                    File.WriteAllText(setup.SettingsPath, owned);
-                    setup.Disconnect();
-                    using var remaining = JsonDocument.Parse(File.ReadAllText(setup.SettingsPath));
-                    Check(!remaining.RootElement.TryGetProperty("statusLine", out _));
-
-                    async Task Export(string json)
-                    {
-                        var start = new ProcessStartInfo("powershell.exe")
-                        {
-                            RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true
-                        };
-                        foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", setup.ScriptPath })
-                            start.ArgumentList.Add(argument);
-                        using var process = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start.");
-                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                        await process.StandardInput.WriteLineAsync(json);
-                        process.StandardInput.Close();
-                        try { await process.WaitForExitAsync(timeout.Token); }
-                        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
-                        Check(process.ExitCode == 0);
-                    }
                 }
                 finally { root.Delete(recursive: true); }
-            }, timeoutSeconds: 20);
+            });
             Run("connection diagnostics include only bounded sanitized log entries", () =>
             {
                 var path = Path.GetTempFileName();

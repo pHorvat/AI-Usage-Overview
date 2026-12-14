@@ -27,8 +27,8 @@ internal sealed class UsageApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _move = new("Move top indicator…");
     private readonly ToolStripMenuItem _manage = new("Manage tools");
     private readonly ToolStripMenuItem _codexToggle = new("Enable Codex");
-    private readonly ToolStripMenuItem _claudeToggle = new("Set up Claude Code");
-    private readonly ToolStripMenuItem _claudeRepair = new("Repair Claude Code setup…");
+    private readonly ToolStripMenuItem _claudeToggle = new("Enable Claude Code");
+    private readonly ToolStripMenuItem _claudeRepair = new("Show and refresh Claude Code");
     private readonly ToolStripMenuItem _exitItem = new("Exit");
     private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(UsageApplicationContext).Assembly.GetName().Version)}");
     private readonly string? _smokeReport;
@@ -66,8 +66,12 @@ internal sealed class UsageApplicationContext : ApplicationContext
         _theme = AppTheme.FromPreferences(_preferences);
         if (smokeReport is null)
         {
-            _preferences.EnabledProviders ??= clientFactory is not null || File.Exists(CodexLocator.Find())
-                ? [CodexUsageProvider.ProviderId] : [];
+            if (_preferences.EnabledProviders is null)
+            {
+                _preferences.EnabledProviders = clientFactory is not null || File.Exists(CodexLocator.Find())
+                    ? [CodexUsageProvider.ProviderId] : [];
+                if (_claude.HasUsageSource) _preferences.EnabledProviders.Add(ClaudeUsageProvider.ProviderId);
+            }
             if (_preferences.EnabledProviders.Contains(CodexUsageProvider.ProviderId)) EnableCodex();
             if (_preferences.EnabledProviders.Contains(ClaudeUsageProvider.ProviderId)) EnableClaude();
         }
@@ -400,7 +404,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         }));
         dialog.CheckClaudeRequested += () =>
         {
-            dialog.ShowClaudeResult(_claude.CheckExport(DateTimeOffset.UtcNow));
+            dialog.ShowClaudeResult(_claude.CheckUsage(DateTimeOffset.UtcNow));
             PresentDiagnostics();
         };
         PresentDiagnostics();
@@ -486,37 +490,14 @@ internal sealed class UsageApplicationContext : ApplicationContext
         Present();
     }
 
-    private void ConfigureClaude()
+    internal void ConfigureClaude()
     {
         if (_exit || _preferences.EnabledProviders is not { } enabled) return;
-        try
-        {
-            var custom = _claude.HasCustomStatusLine();
-            var introduction = _claude.IsInstalled ? "" : "Install and sign in to Claude Code before starting a session.\n\n";
-            var instructions = custom
-                ? "Claude Code already has a custom status line. This will install a local export script and let you copy its command for your existing script. Keep your existing terminal output."
-                : $"Show Claude Code and configure open sessions to run the local usage script every 60 seconds?\n\nSettings file\n{_claude.SettingsPath}\n\nCommand\n{_claude.Command}";
-            if (MessageBox.Show(DesktopWindow.Owner(_settingsDialog), introduction + instructions, "Set up Claude Code",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
-            if (custom) _claude.InstallScript();
-            else _claude.Install();
-            if (enabled.Add(ClaudeUsageProvider.ProviderId)) EnableClaude();
-            _preferences.HiddenProviders.Remove(ClaudeUsageProvider.ProviderId);
-            SavePreferences();
-            StartRefresh();
-            Present();
-            if (custom)
-            {
-                Clipboard.SetText(_claude.Command);
-                ShowClaudeMessage("The export command is on your clipboard. Pass the original status-line JSON to that command’s standard input and keep printing your current status line.");
-            }
-            else ShowClaudeMessage("Open a new signed-in Claude Code terminal session and send a prompt. Your allowance appears after Claude Code reports it.");
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
-        {
-            Diagnostics.Write("claude-setup", error);
-            ShowClaudeMessage("Claude Code setup could not finish. Check your settings file and try again.");
-        }
+        if (enabled.Add(ClaudeUsageProvider.ProviderId)) EnableClaude();
+        _preferences.HiddenProviders.Remove(ClaudeUsageProvider.ProviderId);
+        SavePreferences();
+        _providers.Find(ClaudeUsageProvider.ProviderId)?.Refresh();
+        Present();
     }
 
     private void ShowClaudeMessage(string message) =>
@@ -598,7 +579,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         _codexToggle.Text = _codexToggle.Checked ? "Disable Codex" : "Enable Codex";
         _claudeToggle.Checked = _providers.Find(ClaudeUsageProvider.ProviderId) is not null;
         _claudeRepair.Available = _claudeToggle.Checked;
-        _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
+        _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Enable Claude Code";
         PresentSettings();
         PresentDiagnostics();
         var indicators = string.Join(",", _views.Select(view => $"{view.Primary?.Remaining}/{view.Stale}/{view.Accent}"));

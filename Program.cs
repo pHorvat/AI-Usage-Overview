@@ -50,6 +50,7 @@ internal static class Program
         try
         {
             using var context = new UsageApplicationContext(smoke ? args[1] : null);
+            if (args is ["--show-claude"]) context.ConfigureClaude();
             using var activation = smoke ? null : new InstanceActivation(instanceName, context.RequestActivation);
             var uiFailed = false;
             ThreadExceptionEventHandler handler = async (_, e) =>
