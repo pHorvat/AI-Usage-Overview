@@ -24,6 +24,7 @@ try {
     $mutex = New-Object Threading.Mutex($false, "Local\AIUsageOverview-Claude-$sid")
     try { $held = $mutex.WaitOne(250) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (!$held -or !(Test-Path -LiteralPath $PSCommandPath)) { return }
+    $same = $false
     if (Test-Path -LiteralPath $reportPath) {
         try {
             $previous = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
@@ -34,10 +35,19 @@ try {
                 $same = $same -and ($null -ne $prior) -and $prior.used -eq $windows[$name].used -and
                     $prior.resetsAt -eq $windows[$name].resetsAt
             }
-            if ($same) { return }
-        } catch { }
+            # An idle session can replay cached limits. Track the connection separately.
+            if ($same) {
+                $lastSeen = [DateTimeOffset]::Parse($previous.reportedAt)
+                if ($previous.seenAt) { $lastSeen = [DateTimeOffset]::Parse($previous.seenAt) }
+                if (($reportedAt - $lastSeen).TotalSeconds -lt 55) { return }
+            }
+        } catch { $same = $false }
     }
     $report = [ordered]@{ schema = 1; reportedAt = $reportedAt.ToString('O'); windows = $windows }
+    if ($same) {
+        $report.seenAt = $report.reportedAt
+        $report.reportedAt = $previous.reportedAt
+    }
     $temporary = $reportPath + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     [IO.File]::WriteAllText($temporary, (ConvertTo-Json -InputObject $report -Depth 4 -Compress))
     if ([IO.File]::Exists($reportPath)) { [IO.File]::Replace($temporary, $reportPath, [NullString]::Value) }

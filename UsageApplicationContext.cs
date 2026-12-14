@@ -28,6 +28,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _manage = new("Manage tools");
     private readonly ToolStripMenuItem _codexToggle = new("Enable Codex");
     private readonly ToolStripMenuItem _claudeToggle = new("Set up Claude Code");
+    private readonly ToolStripMenuItem _claudeRepair = new("Repair Claude Code setup…");
     private readonly ToolStripMenuItem _exitItem = new("Exit");
     private readonly ToolStripLabel _version = new($"Version {AppVersion.Display(typeof(UsageApplicationContext).Assembly.GetName().Version)}");
     private readonly string? _smokeReport;
@@ -83,7 +84,8 @@ internal sealed class UsageApplicationContext : ApplicationContext
         _connect.Click += (_, _) => _providers.Find(CodexUsageProvider.ProviderId)?.Connect();
         _codexToggle.Click += (_, _) => ToggleCodex();
         _claudeToggle.Click += (_, _) => ToggleClaude();
-        _manage.DropDownItems.AddRange([_codexToggle, _claudeToggle]);
+        _claudeRepair.Click += (_, _) => ConfigureClaude();
+        _manage.DropDownItems.AddRange([_codexToggle, _claudeToggle, _claudeRepair]);
         _visibility.Click += (_, _) =>
         {
             _preferences.StripVisible = !_preferences.StripVisible;
@@ -493,16 +495,14 @@ internal sealed class UsageApplicationContext : ApplicationContext
             var introduction = _claude.IsInstalled ? "" : "Install and sign in to Claude Code before starting a session.\n\n";
             var instructions = custom
                 ? "Claude Code already has a custom status line. This will install a local export script and let you copy its command for your existing script. Keep your existing terminal output."
-                : $"Install a local usage script and configure Claude Code to run it?\n\nSettings file\n{_claude.SettingsPath}\n\nCommand\n{_claude.Command}";
+                : $"Show Claude Code and configure open sessions to run the local usage script every 60 seconds?\n\nSettings file\n{_claude.SettingsPath}\n\nCommand\n{_claude.Command}";
             if (MessageBox.Show(DesktopWindow.Owner(_settingsDialog), introduction + instructions, "Set up Claude Code",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             if (custom) _claude.InstallScript();
             else _claude.Install();
-            if (enabled.Add(ClaudeUsageProvider.ProviderId))
-            {
-                EnableClaude();
-                SavePreferences();
-            }
+            if (enabled.Add(ClaudeUsageProvider.ProviderId)) EnableClaude();
+            _preferences.HiddenProviders.Remove(ClaudeUsageProvider.ProviderId);
+            SavePreferences();
             StartRefresh();
             Present();
             if (custom)
@@ -510,7 +510,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
                 Clipboard.SetText(_claude.Command);
                 ShowClaudeMessage("The export command is on your clipboard. Pass the original status-line JSON to that command’s standard input and keep printing your current status line.");
             }
-            else ShowClaudeMessage("Use Claude Code normally. Your allowance appears here after Claude Code reports it in a session.");
+            else ShowClaudeMessage("Open a new signed-in Claude Code terminal session and send a prompt. Your allowance appears after Claude Code reports it.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or System.Runtime.InteropServices.ExternalException)
         {
@@ -597,6 +597,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         _codexToggle.Checked = codex is not null;
         _codexToggle.Text = _codexToggle.Checked ? "Disable Codex" : "Enable Codex";
         _claudeToggle.Checked = _providers.Find(ClaudeUsageProvider.ProviderId) is not null;
+        _claudeRepair.Available = _claudeToggle.Checked;
         _claudeToggle.Text = _claudeToggle.Checked ? "Disable Claude Code" : "Set up Claude Code";
         PresentSettings();
         PresentDiagnostics();

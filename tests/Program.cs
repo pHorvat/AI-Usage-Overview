@@ -335,7 +335,7 @@ internal static class Tests
                 await coordinator.DisposeAsync();
                 Check(first.Disposed && second.Disposed && third.Disposed);
             });
-            await RunAsync("Claude bridge preserves custom settings and exports only changed quota windows", async () =>
+            await RunAsync("Claude bridge upgrades owned settings and separates helper activity from quota changes", async () =>
             {
                 var root = Directory.CreateTempSubdirectory("usage-claude-");
                 try
@@ -346,12 +346,30 @@ internal static class Tests
                     var owned = File.ReadAllText(setup.SettingsPath);
                     Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("No local report was found"));
                     using (var settings = JsonDocument.Parse(owned))
+                    {
                         Check(settings.RootElement.GetProperty("statusLine").GetProperty("command").GetString() == setup.Command);
+                        Check(settings.RootElement.GetProperty("statusLine").GetProperty("refreshInterval").GetInt32() == 60);
+                    }
+                    var legacy = JsonSerializer.Serialize(new { statusLine = new { type = "command", command = setup.Command } });
+                    File.WriteAllText(setup.SettingsPath, legacy);
+                    setup.Install();
+                    Check(File.ReadAllText(setup.SettingsPath) == owned);
                     await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}},"cwd":"not-exported"}""");
                     var first = File.ReadAllText(setup.ReportPath);
                     Check(!first.Contains("not-exported"));
                     await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}}}""");
                     Check(first == File.ReadAllText(setup.ReportPath));
+                    var old = DateTimeOffset.UtcNow.AddMinutes(-25);
+                    var cached = System.Text.Json.Nodes.JsonNode.Parse(first)!;
+                    cached["reportedAt"] = old.ToString("O");
+                    File.WriteAllText(setup.ReportPath, cached.ToJsonString());
+                    await using var provider = new ClaudeUsageProvider(setup, () => { });
+                    provider.Refresh();
+                    await Export("""{"rate_limits":{"five_hour":{"used_percentage":35},"seven_day":{"used_percentage":15}}}""");
+                    provider.Refresh();
+                    var unchanged = provider.View(DateTimeOffset.UtcNow);
+                    Check(unchanged.Stale && unchanged.ObservedAt == old && unchanged.StatusText.Contains("Connected"));
+                    Check(setup.CheckExport(DateTimeOffset.UtcNow).Contains("helper ran"));
                     await Export("""{"rate_limits":{"five_hour":{"used_percentage":42.5,"resets_at":"not-exported"}}}""");
                     var raw = File.ReadAllText(setup.ReportPath);
                     Check(raw != first && !raw.Contains("not-exported"));
@@ -363,7 +381,6 @@ internal static class Tests
                         var report = ClaudeReport.Read(stream, now);
                         Check(report.Windows.Count == 1 && report.Windows[0].Reading.Remaining == 57 && report.Windows[0].Reading.ResetsAt is null);
                     }
-                    await using var provider = new ClaudeUsageProvider(setup, () => { });
                     provider.Refresh();
                     var view = provider.View(now);
                     Check(view.Primary?.Remaining == 57 && view.Accent == UsageAccent.Orange && provider.View(now.AddHours(1)).Stale);
@@ -401,7 +418,7 @@ internal static class Tests
                     }
                 }
                 finally { root.Delete(recursive: true); }
-            }, timeoutSeconds: 15); // Three sequential PowerShell exports each have a four-second deadline.
+            }, timeoutSeconds: 20);
             Run("connection diagnostics include only bounded sanitized log entries", () =>
             {
                 var path = Path.GetTempFileName();

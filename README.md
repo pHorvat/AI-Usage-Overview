@@ -43,9 +43,15 @@ Open **Settings → Notifications** to change the low and critical thresholds (2
 
 Each alert type is sent at most once per allowance cycle. A 30-minute cooldown separates warnings for the same window, except that a critical alert can appear immediately. Notification preferences are saved in the app’s preferences file. Usage history and notification history stay in memory.
 
+### Repairing Claude Code reporting
+
+If Claude is enabled but hidden or no longer updating, choose **Manage tools → Repair Claude Code setup**. This shows Claude again, reinstalls the helper and upgrades the app's original status line. Open a new signed-in Claude Code terminal session and send a prompt. Check **Settings → Diagnostics** for the latest report.
+
+The default status line requests a run every 60 seconds while Claude Code is open. The app checks the local file about every three seconds. **Connected** means the helper recently received quota fields. Claude Code can repeat cached values, so the app tracks helper activity separately and keeps the original quota timestamp for forecasts and stale warnings.
+
 ### Existing Claude Code status lines
 
-If you already use a custom status-line command, setup installs the export script and copies its command. Keep your current command and pass the same JSON it reads to the export script as an additional step. Keep printing your current status-line output.
+If you already use a custom status-line command, setup installs the export script and copies its command. Keep your current command and pass the same JSON it reads to the export script as an additional step. Keep printing your current status-line output. To request periodic runs, add `"refreshInterval": 60` inside your existing `statusLine` object.
 
 For a PowerShell status line, pass the input to the export command and use the same variable to render your existing output.
 

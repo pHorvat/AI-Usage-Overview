@@ -5,6 +5,7 @@ namespace AIUsageOverview;
 
 internal sealed record ClaudeReport(DateTimeOffset ReportedAt, IReadOnlyList<AllowanceWindow> Windows)
 {
+    public DateTimeOffset SeenAt { get; init; } = ReportedAt;
     public bool IsExpired(DateTimeOffset now) => now - ReportedAt > TimeSpan.FromDays(7);
     public bool IsStale(DateTimeOffset now) => now - ReportedAt >= TimeSpan.FromMinutes(20);
     public IEnumerable<AllowanceWindow> ActiveWindows(DateTimeOffset now) =>
@@ -31,7 +32,10 @@ internal sealed record ClaudeReport(DateTimeOffset ReportedAt, IReadOnlyList<All
         ReadWindow("five_hour", 300);
         ReadWindow("seven_day", 10080);
         if (result.Count == 0) throw new InvalidDataException("Claude did not report an allowance window.");
-        return new(reportedAt, result);
+        var seenAt = root.TryGetProperty("seenAt", out var seen) && seen.ValueKind == JsonValueKind.String &&
+            seen.TryGetDateTimeOffset(out var value) && value >= reportedAt && value <= now.AddMinutes(2)
+            ? value : reportedAt;
+        return new(reportedAt, result) { SeenAt = seenAt };
 
         void ReadWindow(string name, long duration)
         {
@@ -65,7 +69,9 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
             return new(Name, ProviderStatus.Waiting, "Waiting for Claude Code activity.", [], "five_hour",
                 ConnectLabel: "Set up Claude Code", CanConnect: true, Accent: UsageAccent.Orange);
         var windows = report.ActiveWindows(now).ToArray();
-        var age = $"Last reported {UsageText.Age(report.ReportedAt, now)}";
+        var age = report.SeenAt > report.ReportedAt && now - report.SeenAt < TimeSpan.FromMinutes(3)
+            ? $"Connected · usage last changed {UsageText.Age(report.ReportedAt, now)}"
+            : $"Last reported {UsageText.Age(report.ReportedAt, now)}";
         var status = windows.Length == 0 ? ProviderStatus.Waiting : ProviderStatus.Ready;
         return new(Name, status, windows.Length == 0 ? $"{age} · waiting for updated usage." : age,
             windows, "five_hour", report.IsStale(now), ObservedAt: report.ReportedAt, Accent: UsageAccent.Orange);
@@ -78,7 +84,15 @@ internal sealed class ClaudeUsageProvider(ClaudeSetup setup, Action connect) : I
         try
         {
             var report = ClaudeReport.Read(setup.ReportPath, DateTimeOffset.UtcNow);
-            if (_report is { } known && report.ReportedAt <= known.ReportedAt) return;
+            if (_report is { } known && report.ReportedAt <= known.ReportedAt)
+            {
+                if (report.ReportedAt == known.ReportedAt && report.SeenAt > known.SeenAt)
+                {
+                    _report = known with { SeenAt = report.SeenAt };
+                    Changed?.Invoke();
+                }
+                return;
+            }
             foreach (var window in report.Windows)
                 _history.Observe(window.Id, window.Reading, report.ReportedAt);
             _report = report with { Windows = report.Windows.Select(_history.Attach).ToArray() };
@@ -124,6 +138,8 @@ internal sealed class ClaudeSetup(string? configDirectory = null, string? dataDi
         {
             var report = ClaudeReport.Read(ReportPath, now);
             var age = UsageText.Age(report.ReportedAt, now);
+            if (report.SeenAt > report.ReportedAt && now - report.SeenAt < TimeSpan.FromMinutes(3))
+                return $"The helper ran {UsageText.Age(report.SeenAt, now)}. Quota last changed {age}. {SendPrompt}";
             if (report.IsExpired(now) || !report.ActiveWindows(now).Any())
                 return $"The local report is readable, but its allowance has expired. {SendPrompt}";
             if (report.IsStale(now))
@@ -177,7 +193,7 @@ internal sealed class ClaudeSetup(string? configDirectory = null, string? dataDi
         if (settings["statusLine"] is { } status && !IsOwned(status))
             throw new InvalidOperationException("Claude Code already has a custom status line.");
         InstallScript();
-        if (settings["statusLine"] is not null) return;
+        if (JsonNode.DeepEquals(settings["statusLine"], OwnedStatusLine())) return;
         settings["statusLine"] = OwnedStatusLine();
         SaveSettings(settings, original);
     }
@@ -216,8 +232,14 @@ internal sealed class ClaudeSetup(string? configDirectory = null, string? dataDi
         }
     }
 
-    private JsonObject OwnedStatusLine() => new() { ["type"] = "command", ["command"] = Command };
-    private bool IsOwned(JsonNode node) => JsonNode.DeepEquals(node, OwnedStatusLine());
+    private JsonObject LegacyStatusLine() => new() { ["type"] = "command", ["command"] = Command };
+    private JsonObject OwnedStatusLine()
+    {
+        var status = LegacyStatusLine();
+        status["refreshInterval"] = 60;
+        return status;
+    }
+    private bool IsOwned(JsonNode node) => JsonNode.DeepEquals(node, OwnedStatusLine()) || JsonNode.DeepEquals(node, LegacyStatusLine());
 
     private (JsonObject Object, string? Original) ReadSettings()
     {
