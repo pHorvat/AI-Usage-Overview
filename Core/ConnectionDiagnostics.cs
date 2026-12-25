@@ -43,7 +43,7 @@ internal static class ConnectionDiagnostics
                 var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length != 4 ||
                     !DateTimeOffset.TryParseExact(parts[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ||
-                    parts[1] is not ("usage-refresh" or "login-start" or "connection-read" or "protocol-invalid" or
+                    parts[1] is not ("usage-refresh" or Diagnostics.ClaudeUsageRefresh or "login-start" or "connection-read" or "protocol-invalid" or
                                      "process-stop" or "codex-shutdown" or "claude-setup" or "claude-disconnect" or "startup-setting" or
                                      "startup-folder-open" or "startup-settings-open" or "update-page-open" or "settings-directory" or "settings-write" or
                                      "settings-replace" or "settings-cleanup" or "update-check" or "update-install" or "update-apply" or
@@ -51,7 +51,8 @@ internal static class ConnectionDiagnostics
                     !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var code)) continue;
                 var error = parts[2] is "ok" or "RpcFailure" or "TimeoutException" or "IOException" or "Win32Exception" or
                     "InvalidDataException" or "JsonException" or "UnauthorizedAccessException" or "InvalidOperationException" or
-                    "OperationCanceledException" or "ExternalException" or "SecurityException" ? parts[2] : "Error";
+                    "OperationCanceledException" or "ExternalException" or "SecurityException" or "TaskCanceledException" or
+                    "ClaudeNotFoundException" or "ClaudeTrustRequiredException" ? parts[2] : "Error";
                 if (entries.Count == 12) entries.Dequeue();
                 var timestamp = time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 entries.Enqueue($"{timestamp} UTC  {parts[1]}  {error}  {code.ToString(CultureInfo.InvariantCulture)}");

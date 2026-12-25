@@ -2,6 +2,7 @@ namespace AIUsageOverview;
 
 internal sealed record UsageWindow(int UsedPercent, DateTimeOffset? ResetsAt, long? DurationMinutes)
 {
+    public bool StartsOnNextUse { get; init; }
     public int Remaining => Math.Clamp(100 - UsedPercent, 0, 100);
 }
 
@@ -15,6 +16,9 @@ internal static class UsageText
         var n when n % 60 == 0 => $"{n / 60:N0}-hour window",
         var n => $"{n:N0}-minute window"
     };
+    public static string ResetLabel(UsageWindow window, DateTimeOffset now) =>
+        window.StartsOnNextUse ? "Starts with your next message" : Reset(window.ResetsAt, now);
+
     public static string Reset(DateTimeOffset? at, DateTimeOffset now)
     {
         if (at is null) return "Reset time unavailable";
@@ -42,7 +46,7 @@ internal static class UsageTooltip
         foreach (var window in single.Windows)
         {
             var summary = $"{UsageText.Window(window.Reading)}: {window.Reading.Remaining}% left";
-            var reset = $"{summary} · {UsageText.Reset(window.Reading.ResetsAt, now)}";
+            var reset = $"{summary} · {UsageText.ResetLabel(window.Reading, now)}";
             var space = 126 - string.Join("\n", lines).Length;
             if (reset.Length <= space) lines.Add(reset);
             else if (summary.Length <= space) lines.Add(summary);

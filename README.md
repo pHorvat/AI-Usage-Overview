@@ -20,12 +20,12 @@ Lite and standalone share one running instance per Windows user session. Launchi
 The portable app does not register itself in Windows Startup Apps. To start it when you sign in, keep the executable in a stable location and choose **Open Startup folder…** under **Settings → Start at sign-in** or in the tray menu. In the folder, right-click an empty area, choose **New → Shortcut**, and browse to the executable you use. Remove the shortcut from the same folder to undo the setup. Use **Windows startup settings…** to manage entries that Windows lists. [Configure Startup applications in Windows](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
 
 - **Codex.** If the app finds your installed Windows `codex.exe`, it enables Codex and checks its existing sign-in. Use **Connect ChatGPT** if you need to sign in. The app starts the local Codex app-server itself.
-- **Claude Code.** On first launch the app detects Claude Code’s local usage file. You can also choose **Manage tools → Enable Claude Code**. The app reads the saved 5-hour and 7-day limits automatically. No prompt, terminal command, or status-line setup is required.
+- **Claude Code.** On first launch the app detects Claude Code’s local usage file. You can also choose **Manage tools → Enable Claude Code**. The app reads the 5-hour and 7-day limits automatically by running Claude Code’s `/usage` in a hidden console. Claude Code asks you once to trust the app’s folder, `%LocalAppData%\AIUsageOverview\claude-code`; see [Claude Code usage](#claude-code-usage). No terminal command or status-line setup is required.
 - **Both.** Once you enable both providers, the card shows separate Codex and Claude Code sections. Codex stays on the left half of the tray ring and top strip. Claude Code stays on the right. **Manage tools** lets you disable either provider.
 
 ### Usage estimates
 
-The **Pace** beside each reset time estimates the share of that allowance used per hour. Teal means your allowance should last until reset. Soft red means you may run out early. Hover over the pace to see the safe rate and what the color means. The label stays neutral while the app learns your pace or lacks a reset time. Stale readings have no pace label.
+The **Pace** beside each reset time estimates the share of that allowance used per hour. Teal means your allowance should last until reset. Soft red means you may run out early. Hover over the pace to see the safe rate and what the color means. The label stays neutral while the app learns your pace or lacks a reset time. Pace appears after your usage first changes, or after 5 minutes of readings. Stale readings have no pace label.
 
 Click the tray icon and select **Stats** beside Codex or Claude Code. **Overview** shows how much you have left and whether it should last until reset. Compare your current pace with the safe pace for each allowance. Closing the card collapses the statistics without clearing your usage history.
 
@@ -35,7 +35,7 @@ The app measures changes in the reported percentage of a full allowance. Neither
 
 After five minutes of readings and a measurable increase, the forecast combines the last 15 minutes (60%), last hour (30%) and average since the latest restart of the estimate (10%). Shorter histories use the time available. Confidence reflects the number of increases, observation time and agreement between rates. A projected limit time assumes the same pace continues. If you have 30% left and three hours until reset, your safe pace is 10% per hour. At 15% per hour, the card estimates you'll run out an hour early.
 
-The app keeps up to 24 hours of chart data in memory, sampled roughly once per minute, plus session totals. It makes no extra provider requests. Quota resets, decreases and gaps of at least 20 minutes restart pace estimation. Stale or disconnected readings have no forecast. An unchanged Claude report retains its original timestamp. Disabling a tool, switching detected Codex accounts or exiting clears the corresponding history.
+The app keeps up to 24 hours of chart data in memory, sampled roughly once per minute, plus session totals. It uses the readings and refresh schedule the cards already have, so it adds no requests of its own. Quota resets, decreases and gaps of at least 20 minutes restart pace estimation. Stale or disconnected readings have no forecast. Disabling a tool, switching detected Codex accounts or exiting clears the corresponding history.
 
 ### Notifications
 
@@ -47,7 +47,11 @@ Each alert type is sent at most once per allowance cycle. A 30-minute cooldown s
 
 Launching the app with `--show-claude` when it is closed enables Claude Code and makes the card visible.
 
-The app checks for Claude Code’s saved `cachedUsageUtilization` every three seconds, including while the terminal is closed. It reads `%USERPROFILE%\.claude.json` or the configuration directory’s `.claude.json` when present. A custom `CLAUDE_CONFIG_DIR` must be visible to the tray app. The cache is an internal Claude Code format and can vary by version. The tray app cannot force Claude to fetch new data. It keeps Claude’s original fetch time and marks readings stale after 20 minutes.
+The app reads Claude Code usage by launching `claude` in a hidden console, running `/usage` and reading the panel. It sends no model prompts, starts no MCP servers and uses a folder of its own, `%LocalAppData%\AIUsageOverview\claude-code`. It does this at most every 10 minutes and when you choose **Refresh now**, retrying failures after 15 seconds up to 5 minutes. Each read takes a few seconds. `claude` must be on PATH, and a custom `CLAUDE_CONFIG_DIR` must be visible to the tray app.
+
+**One-time trust step.** The first read stops at Claude Code’s “Is this a project you created or one you trust?” question. The app never answers it. Open Claude Code once in that folder, choose **Yes, I trust this folder**, then choose **Refresh now**. Until then the card shows the folder path and the app does not launch Claude Code again on its own.
+
+The app also checks Claude Code’s saved `cachedUsageUtilization` in `%USERPROFILE%\.claude.json` (or the configuration directory’s `.claude.json`) every three seconds, including while the terminal is closed, and uses whichever reading is newer. A cache or `/usage` reading under 10 minutes old skips scheduled reads. The cache is an internal Claude Code format and the `/usage` panel layout is not a stable interface, so either can vary by version. Readings are marked stale after 20 minutes.
 
 **Manage tools → Show and refresh Claude Code** reveals a hidden card and rereads the file. **Settings → Diagnostics** reports missing, stale or unreadable data. The app leaves custom status lines alone. Older installations can still read an existing export when the configuration file lacks a usage cache.
 
@@ -65,7 +69,7 @@ The app checks for Claude Code’s saved `cachedUsageUtilization` every three se
 
 The app displays **percentage remaining**. Codex uses its primary allowance for the compact indicator. Its colors are green above 25% remaining, amber from 11–25%, and red at 10% or less. Claude Code uses the 5-hour allowance and has an orange starburst badge, card accents, and strip segment. The interactive card lists the other windows and provided reset times. High-contrast mode follows Windows colors. Status text identifies missing and stale readings.
 
-**Refresh now** requests a fresh Codex reading and rereads the local Claude cache. The Claude reading is labeled **Last reported**. Rereading an unchanged file keeps its previous timestamp. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
+**Refresh now** requests fresh Codex and Claude Code readings and rereads the local Claude cache. Fresh Claude readings are labeled **Updated**; older ones show **Last known usage**. When a Claude allowance window expires, the app waits for Claude Code to report it again. A countdown reaching zero never increases the displayed allowance.
 
 In **Settings → Display**, use **Dark theme** and **Text size** to adjust the app. Text size ranges from 100% to 225%. The app saves both choices. Windows high contrast takes precedence over the theme choice.
 
@@ -89,7 +93,7 @@ To move from a legacy executable name, exit the running copy from its tray menu 
 
 ## Data and privacy
 
-Codex authenticates and requests quota through its installed app-server. The app keeps the Codex reading in memory. Claude Code usage stays in memory. The app reads quota data and checks account identity locally without copying sign-in credentials or launching Claude Code. Tools handle their own sign-in. The app uses GitHub's public release API for update checks.
+Codex authenticates and requests quota through its installed app-server. The app keeps the Codex reading in memory. Claude Code usage stays in memory. The app runs Claude Code’s `/usage` in a hidden console at most every 10 minutes and on Refresh, and reads the percentages and reset times from its screen. It sends no prompts, and it does not read or send Claude Code’s sign-in token (`.credentials.json`). It also keeps reading Claude Code’s usage cache as a fallback. Tools handle their own sign-in. The app uses GitHub's public release API for update checks.
 
 The app stores preferences, legacy Claude exports, and sanitized diagnostics under `%LocalAppData%\AIUsageOverview`. If Windows denies replacement of `preferences.json`, the app saves settings to `preferences.json.local` and uses that file on subsequent launches. Upgrades import settings from `%LocalAppData%\CodexUsageNotch` when needed. The legacy settings file remains available for rollback. To uninstall, disable the Claude Code integration in the app and any startup entry in Windows, exit the app, and delete the executable. You can then remove the app's local data folder.
 
@@ -98,7 +102,8 @@ The app stores preferences, legacy Claude exports, and sanitized diagnostics und
 - **Connection diagnostics.** In the usage card, open **Settings → Diagnostics** to test Codex or inspect the local Claude Code report. Review the report, then use **Copy diagnostics** and **Report an issue** to share it on GitHub.
 - **Codex missing.** Install a Windows Codex CLI or expose its underlying `codex.exe` on PATH. The app also checks common installation folders and the OpenAI VS Code extension.
 - **Codex connection interrupted.** Check the card for retry details. **Refresh now** retries immediately.
-- **Claude is still waiting.** The app needs a Claude Code usage cache for the same Windows profile and account. A remote terminal, WSL, or a separate configuration directory may have its own cache.
+- **Claude asks to open Claude Code.** Run `claude` once in the folder shown on the card, choose **Yes, I trust this folder**, then choose **Refresh now**.
+- **Claude is still waiting.** The app needs `claude` on PATH for the same Windows profile and account, or a Claude Code usage cache. A remote terminal, WSL, or a separate configuration directory may have its own.
 - **Tray icon hidden.** Check Windows’ notification overflow and select **Show top indicator** if you want the strip visible.
 - **Release blocked by antivirus.** Leave the block in place and ask your antivirus vendor to review the release.
 - **Update folder is read-only.** Download the matching edition and replace the old copy after exiting it, or move to a location you can write to.

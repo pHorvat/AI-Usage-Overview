@@ -446,7 +446,7 @@ internal sealed class UsageApplicationContext : ApplicationContext
         catch (InvalidOperationException) { }
     }
     private void EnableCodex() => _providers.Add(new CodexUsageProvider(Post, _clientFactory, _theme));
-    private void EnableClaude() => _providers.Add(new ClaudeUsageProvider(_claude, ConfigureClaude));
+    private void EnableClaude() => _providers.Add(new ClaudeUsageProvider(_claude, ConfigureClaude, Post));
     private IEnumerable<IUsageProvider> OrderedProviders() => _providers.Active.OrderBy(provider => provider.Id == CodexUsageProvider.ProviderId ? 0 : 1);
     private IEnumerable<IUsageProvider> VisibleProviders() => OrderedProviders().Where(provider => !_preferences.HiddenProviders.Contains(provider.Id));
     private void StartRefresh() { if (!_exit && _smokeReport is null) _providers.Refresh(); }

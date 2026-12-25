@@ -10,7 +10,7 @@ internal static class PreviewRenderer
 {
     public static UsageState Sample => new(new(new(62, DateTimeOffset.UtcNow.AddHours(3.5), 300),
         new(10, DateTimeOffset.UtcNow.AddDays(4), 10080), "plus"), ConnectionStatus.Ready, DateTimeOffset.UtcNow);
-    public static ProviderView ClaudeSample(DateTimeOffset now) => new("Claude Code", ProviderStatus.Ready, "Last reported just now",
+    public static ProviderView ClaudeSample(DateTimeOffset now) => new("Claude Code", ProviderStatus.Ready, "Updated just now",
         [new("five_hour", new(27, now.AddHours(2), 300)), new("seven_day", new(52, now.AddDays(3), 10080))],
         "five_hour", ObservedAt: now, Accent: UsageAccent.Orange);
     public static void Render(string directory)

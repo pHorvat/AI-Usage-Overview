@@ -60,6 +60,21 @@ internal static class Tests
         Check(fresh);
     }
 
+    // Read-only: runs /usage in a hidden Claude Code console. It never accepts the folder trust prompt.
+    private static async Task ClaudeLiveCheck()
+    {
+        try
+        {
+            var report = await new ClaudeUsageProbe(new ClaudeSetup().ProbeDirectory).ReadAsync(DateTimeOffset.UtcNow, default);
+            Console.WriteLine($"PASS live Claude read: windows={report?.Windows.Count ?? 0}");
+        }
+        catch (Exception error) when (error is ClaudeNotFoundException or ClaudeTrustRequiredException)
+        {
+            Console.WriteLine($"SKIP live Claude read: {error.GetType().Name}");
+        }
+        catch (Exception error) { Console.Error.WriteLine($"Live Claude read failed: {error.GetType().Name}"); }
+    }
+
     private static async Task<int> LiveCheck()
     {
         try
@@ -68,6 +83,7 @@ internal static class Tests
             var read = await client.ReadRateLimitsAsync(default);
             var snapshot = read.Update.Apply(null, true);
             Console.WriteLine($"PASS live read: primary={snapshot.Primary is not null}, secondary={snapshot.Secondary is not null}");
+            await ClaudeLiveCheck();
             return 0;
         }
         catch (Exception error)
@@ -101,7 +117,7 @@ internal static class Tests
                 history.Observe("primary", first, start);
                 history.Observe("primary", latest, start.AddMinutes(2));
                 UsageTrend Trend() => history.Attach(new("primary", latest)).Trend!;
-                Check(Trend().Forecast(now).Pace is null);
+                Check(Trend().Forecast(now).Pace == 300);
                 history.Observe("primary", latest, now);
                 history.Observe("primary", latest, now);
                 history.Observe("secondary", first, now.AddMinutes(1));
@@ -119,6 +135,20 @@ internal static class Tests
                 Check(Trend().Forecast(now.AddHours(1)).Guidance.Contains("Limit reached"));
                 history.Clear();
                 Check(history.Attach(new("primary", latest)).Trend is null);
+            });
+            Run("reset jitter below an hour does not restart pace", () =>
+            {
+                var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+                var reset = start.AddHours(3);
+                var history = new UsageHistory();
+                var window = new UsageWindow(30, reset.AddMilliseconds(465), 300);
+                history.Observe("claude", window, start);
+                history.Observe("claude", window with { UsedPercent = 31, ResetsAt = reset }, start.AddMinutes(1));
+                var latest = window with { UsedPercent = 31, ResetsAt = reset.AddMilliseconds(512) };
+                history.Observe("claude", latest, start.AddMinutes(2));
+                var trend = history.Attach(new("claude", latest)).Trend!;
+                Check(trend.PaceStart == start && trend.Started == start && trend.Cycle == 0);
+                Check(trend.Forecast(start.AddMinutes(2)).Pace is not null);
             });
             Run("full read replaces missing secondary", () =>
             {
@@ -366,7 +396,7 @@ internal static class Tests
                     var path = Path.Combine(root.FullName, ".claude.json");
                     var custom = """{"statusLine":{"type":"command","command":"keep existing"}}""";
                     File.WriteAllText(setup.SettingsPath, custom);
-                    await using var provider = new ClaudeUsageProvider(setup, () => throw new Exception());
+                    await using var provider = new ClaudeUsageProvider(setup, () => throw new Exception(), action => action(), new FakeClaudeReader { Empty = true });
                     var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                     provider.Refresh();
                     Check(!setup.HasUsageSource && provider.View(now).Status == ProviderStatus.Waiting);
@@ -419,6 +449,199 @@ internal static class Tests
                     Check(provider.View(now).Windows.Count == 0);
                     setup.Disconnect();
                     Check(File.ReadAllText(setup.SettingsPath) == custom && !File.Exists(setup.ReportPath));
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            Run("terminal screen applies cursor movement and erase sequences to render the usage panel", () =>
+            {
+                const string block = "███";
+                var screen = new TerminalScreen(160, 50);
+                screen.Feed("\x1b[?9001h\x1b[2J\x1b[H\x1b]0;claude\a\x1b[?25lStartup text\r\nLoading usage\x1b[2J\x1b[H" +
+                    "\x1b[2;3HLoading usage\x1b[2;3H\x1b[K\x1b[1mCurrent\x1b[1Csession\x1b[22m" +
+                    "\x1b[3;3H\x1b[38;2;215;119;87m" + block + "\x1b[m\x1b[39C18%\x1b[1Cused" +
+                    "\x1b[4;3HResets\x1b[1C12:50pm\x1b[1C(Europe/Zagreb)\x1b[1C·\x1b[1C1h\x1b[1C10m\x1b[1Cof\x1b[1C5h\x1b[?25h" +
+                    "\x1b[6;3HCurrent\x1b[1Cweek\x1b[1C(all\x1b[1Cmodels)\r\n\x1b[2C\x1b[38;2;1;2;3m" + block + "\x1b[m\x1b[39C13%\x1b[1Cused\r\n" +
+                    "\x1b[2CResets\x1b[1CDec\x1b[1C21,\x1b[1C10am\x1b[1C(Europe/Zagreb)\r\n\x1b[2CTrailing\x1b[2K");
+                var lines = screen.Render().Split('\n');
+                Check(lines.Length == 8 && lines[0] == "" && lines[1] == "  Current session");
+                Check(lines[2] == "  " + block + new string(' ', 39) + "18% used");
+                Check(lines[3] == "  Resets 12:50pm (Europe/Zagreb) · 1h 10m of 5h" && lines[4] == "");
+                Check(lines[5] == "  Current week (all models)" && lines[6] == "  " + block + new string(' ', 39) + "13% used");
+                Check(lines[7] == "  Resets Dec 21, 10am (Europe/Zagreb)" && !screen.Render().Contains("Loading") && !screen.Render().Contains("Trailing"));
+                var wrapped = new TerminalScreen(4, 2);
+                wrapped.Feed("abcdef\r\nxyz\r\n12");
+                Check(wrapped.Render() == "abcd\nef\nxyz\n12");
+            });
+            Run("Claude usage panel parser reads percentages and resets in the panel's time zone", () =>
+            {
+                string Panel(string session, string week, string zone = "Europe/Zagreb") =>
+                    $"Current session\n  ██  18% used\n  Resets {session} ({zone}) · 1h 10m of 5h\n\nCurrent week (all models)\n  █  13% used\n" +
+                    $"  Resets {week} ({zone}) · day 1 of 7\n\nCurrent week (Sonnet only)\n  99% used\n  Resets Jan 1, 1am ({zone})";
+                var now = DateTimeOffset.Parse("2026-12-15T10:00:00Z");
+                var report = ClaudeUsagePanel.Parse(Panel("12:50pm", "Dec 21, 10am"), now);
+                var session = report.Windows[0];
+                var week = report.Windows[1];
+                Check(report.Source == ClaudeSource.Live && report.ReportedAt == now && report.Windows.Count == 2);
+                Check(session.Id == "five_hour" && session.Reading.UsedPercent == 18 && session.Reading.DurationMinutes == 300);
+                Check(session.Reading.ResetsAt == DateTimeOffset.Parse("2026-12-15T11:50:00Z"));
+                Check(week.Id == "seven_day" && week.Reading.UsedPercent == 13 && week.Reading.DurationMinutes == 10080);
+                Check(week.Reading.ResetsAt == DateTimeOffset.Parse("2026-12-21T09:00:00Z"));
+                // A time that already passed today means tomorrow.
+                var later = ClaudeUsagePanel.Parse(Panel("10:00am", "Dec 21, 10am"), now.AddHours(3));
+                Check(later.Windows[0].Reading.ResetsAt == DateTimeOffset.Parse("2026-12-16T09:00:00Z"));
+                // Dates choose the year that puts them within the coming week.
+                var rollover = ClaudeUsagePanel.Parse(Panel("12:50pm", "Jan 3, 10am"), DateTimeOffset.Parse("2026-12-30T12:00:00Z"));
+                Check(rollover.Windows[1].Reading.ResetsAt == DateTimeOffset.Parse("2027-01-03T09:00:00Z"));
+                var summer = ClaudeUsagePanel.Parse(Panel("12:50pm", "Jul 2, 12:30am", "America/New_York"), DateTimeOffset.Parse("2027-06-30T12:00:00Z"));
+                Check(summer.Windows[1].Reading.ResetsAt == DateTimeOffset.Parse("2027-07-02T04:30:00Z"));
+                // An unknown zone falls back to the local one.
+                var unknown = ClaudeUsagePanel.Parse(Panel("12:50pm", "Dec 21, 10am", "Mars/Olympus"), now);
+                var local = TimeZoneInfo.ConvertTime(unknown.Windows[0].Reading.ResetsAt!.Value, TimeZoneInfo.Local);
+                Check(local.Hour == 12 && local.Minute == 50 && local.Offset == TimeZoneInfo.Local.GetUtcOffset(local));
+                Check(ClaudeUsagePanel.IsReady(Panel("12:50pm", "Dec 21, 10am")) && !ClaudeUsagePanel.IsReady("Current session\n  18% used"));
+                Throws<InvalidDataException>(() => ClaudeUsagePanel.Parse("Welcome back\n> /usage", now));
+                Throws<InvalidDataException>(() => ClaudeUsagePanel.Parse("Current session\nResets 12:50pm (Europe/Zagreb)", now));
+                const string trust = "Quick safety check: Is this a project you created or one you trust?\n  1. Yes, I trust this folder\n  2. No, exit";
+                Check(ClaudeUsagePanel.IsTrustDialog(trust) && !ClaudeUsagePanel.IsTrustDialog(Panel("12:50pm", "Dec 21, 10am")));
+            });
+            await RunAsync("Claude reads /usage live, merges it with the cache and skips scheduled probes for ten minutes and Refresh probes at most once a minute", async () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-claude-live-");
+                try
+                {
+                    var setup = new ClaudeSetup(root.FullName, Path.Combine(root.FullName, "data"));
+                    var clock = new FakeClock();
+                    var now = clock.GetUtcNow();
+                    var reader = new FakeClaudeReader { Used = 50 };
+                    await using var provider = new ClaudeUsageProvider(setup, () => { }, action => action(), reader, clock);
+                    async Task Settle() { await Task.Delay(1); await Until(() => provider.View(clock.GetUtcNow()).CanRefresh); }
+                    void Cache(DateTimeOffset fetched, double used) => File.WriteAllText(Path.Combine(root.FullName, ".claude.json"), JsonSerializer.Serialize(new
+                    {
+                        oauthAccount = new { accountUuid = "one" },
+                        cachedUsageUtilization = new
+                        {
+                            accountUuid = "one", fetchedAtMs = fetched.ToUnixTimeMilliseconds(),
+                            utilization = new { five_hour = new { utilization = used, resets_at = now.AddHours(3) } }
+                        }
+                    }));
+
+                    Cache(now.AddMinutes(-5), 40);
+                    provider.Refresh();
+                    await Settle();
+                    var view = provider.View(clock.GetUtcNow());
+                    Check(reader.Reads == 1 && view.Primary?.Remaining == 50 && view.Details.Single().Remaining == 90);
+                    Check(view.StatusText.StartsWith("Updated") && view.NextRefreshAt is not null);
+                    var sessionStart = view.Windows[0].Trend?.SessionStart;
+                    Check(sessionStart == now.AddMinutes(-5));
+                    Cache(now.AddSeconds(30), 75);
+                    clock.Advance(TimeSpan.FromSeconds(31));
+                    provider.Tick(clock.GetUtcNow());
+                    Check(provider.View(clock.GetUtcNow()).Primary?.Remaining == 25 && provider.View(clock.GetUtcNow()).Windows[0].Trend?.SessionStart == sessionStart);
+
+                    // Scheduled probes wait while the newest reading is younger than ten minutes; Refresh always probes.
+                    clock.Advance(TimeSpan.FromMinutes(5));
+                    provider.Tick(clock.GetUtcNow());
+                    provider.Resume();
+                    await Settle();
+                    Check(reader.Reads == 1);
+                    clock.Advance(TimeSpan.FromMinutes(6));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    Check(reader.Reads == 2);
+                    reader.Used = 60;
+                    // Clicks within a minute of the previous probe only reload stats; Claude Code is not launched again.
+                    var changes = 0;
+                    provider.Changed += () => changes++;
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    provider.Refresh();
+                    await Settle();
+                    Check(reader.Reads == 2 && changes > 0);
+                    for (var i = 0; i < 3; i++) { provider.Refresh(); await Settle(); }
+                    Check(reader.Reads == 2);
+                    clock.Advance(TimeSpan.FromSeconds(59));
+                    provider.Refresh();
+                    await Settle();
+                    Check(reader.Reads == 3 && provider.View(clock.GetUtcNow()).Primary?.Remaining == 40);
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            await RunAsync("Claude retries failed probes with backoff, never within a minute, and keeps the last reading", async () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-claude-failure-");
+                try
+                {
+                    var setup = new ClaudeSetup(root.FullName, Path.Combine(root.FullName, "data"));
+                    var clock = new FakeClock();
+                    var reader = new FakeClaudeReader { Error = new IOException("secret detail") };
+                    await using var provider = new ClaudeUsageProvider(setup, () => { }, action => action(), reader, clock);
+                    async Task Settle() { await Task.Delay(1); await Until(() => provider.View(clock.GetUtcNow()).CanRefresh); }
+                    provider.Refresh();
+                    await Settle();
+                    Check(reader.Reads == 1 && provider.View(clock.GetUtcNow()).Windows.Count == 0 && !provider.View(clock.GetUtcNow()).StatusText.Contains("secret"));
+                    clock.Advance(TimeSpan.FromSeconds(10));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    Check(reader.Reads == 1);
+                    // The 15 second backoff is due, but a probe never starts within a minute of the previous one.
+                    clock.Advance(TimeSpan.FromSeconds(6));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    Check(reader.Reads == 1);
+                    clock.Advance(TimeSpan.FromSeconds(44));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    Check(reader.Reads == 2);
+                    clock.Advance(TimeSpan.FromSeconds(20));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    Check(reader.Reads == 2);
+                    clock.Advance(TimeSpan.FromSeconds(40));
+                    reader.Error = null;
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    var view = provider.View(clock.GetUtcNow());
+                    Check(reader.Reads == 3 && view.Primary?.Remaining == 70 && view.StatusText.StartsWith("Updated"));
+                    reader.Error = new IOException();
+                    clock.Advance(TimeSpan.FromMinutes(11));
+                    provider.Tick(clock.GetUtcNow());
+                    await Settle();
+                    view = provider.View(clock.GetUtcNow());
+                    Check(reader.Reads == 4 && view.Primary?.Remaining == 70 && view.StatusText.Contains("retrying"));
+                    reader.Error = new ClaudeNotFoundException();
+                    clock.Advance(TimeSpan.FromMinutes(1));
+                    provider.Refresh();
+                    await Settle();
+                    Check(provider.View(clock.GetUtcNow()).StatusText.Contains("not found"));
+                }
+                finally { root.Delete(recursive: true); }
+            });
+            await RunAsync("Claude asks for folder trust once and only launches again on Refresh", async () =>
+            {
+                var root = Directory.CreateTempSubdirectory("usage-claude-trust-");
+                try
+                {
+                    var setup = new ClaudeSetup(root.FullName, Path.Combine(root.FullName, "data"));
+                    var clock = new FakeClock();
+                    var reader = new FakeClaudeReader { Error = new ClaudeTrustRequiredException() };
+                    await using var provider = new ClaudeUsageProvider(setup, () => { }, action => action(), reader, clock);
+                    async Task Settle() { await Task.Delay(1); await Until(() => provider.View(clock.GetUtcNow()).CanRefresh); }
+                    provider.Refresh();
+                    await Settle();
+                    var text = provider.View(clock.GetUtcNow()).StatusText;
+                    Check(reader.Reads == 1 && text == $"Open Claude Code once in {setup.ProbeDirectory} and choose \"Yes, I trust this folder\".");
+                    for (var i = 0; i < 3; i++)
+                    {
+                        clock.Advance(TimeSpan.FromHours(1));
+                        provider.Tick(clock.GetUtcNow());
+                        provider.Resume();
+                        await Settle();
+                    }
+                    Check(reader.Reads == 1);
+                    reader.Error = null;
+                    provider.Refresh();
+                    await Settle();
+                    var view = provider.View(clock.GetUtcNow());
+                    Check(reader.Reads == 2 && view.Primary?.Remaining == 70 && !view.StatusText.Contains("trust"));
                 }
                 finally { root.Delete(recursive: true); }
             });
@@ -940,9 +1163,25 @@ internal static class Tests
         }
         public void Dispose() { Disposed = true; End(); }
     }
-    private sealed class FakeClock : TimeProvider
+    private sealed class FakeClaudeReader : IClaudeUsageReader
     {
-        private DateTimeOffset _now = DateTimeOffset.Parse("2026-09-12T12:00:00Z");
+        public int Reads, Used = 30;
+        public bool Empty;
+        public Exception? Error;
+        public Task<ClaudeReport?> ReadAsync(DateTimeOffset now, CancellationToken cancel)
+        {
+            Reads++;
+            if (Error is { } error) return Task.FromException<ClaudeReport?>(error);
+            return Task.FromResult<ClaudeReport?>(Empty ? null : new ClaudeReport(now,
+            [
+                new("five_hour", new UsageWindow(Used, now.AddHours(3), 300)),
+                new("seven_day", new UsageWindow(10, now.AddDays(3), 10080))
+            ]) { Source = ClaudeSource.Live });
+        }
+    }
+    private sealed class FakeClock(DateTimeOffset? start = null) : TimeProvider
+    {
+        private DateTimeOffset _now = start ?? DateTimeOffset.Parse("2026-09-12T12:00:00Z");
         private readonly List<FakeTimer> _timers = new();
         public override DateTimeOffset GetUtcNow() => _now;
         public void Advance(TimeSpan delta) { _now += delta; foreach (var timer in _timers.ToArray()) timer.Fire(_now); }

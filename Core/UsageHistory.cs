@@ -50,7 +50,7 @@ internal sealed record UsageTrend(DateTimeOffset Started, int InitialUsed, DateT
         var recent = Rate(15);
         var hour = Rate(60);
         var span = (Latest - PaceStart).TotalMinutes;
-        if (span < 5 || recent is null || hour is null)
+        if ((span < 5 && Reading.UsedPercent <= PaceBaseline) || recent is null || hour is null)
             return new(recent, hour, null, safe, null, "—", "Learning your pace");
         if (recent == 0)
             return new(recent, hour, 0, safe, null, "—", "No recent increase");
@@ -89,6 +89,10 @@ internal sealed class UsageHistory
     private readonly Dictionary<string, UsageTrend> _trends = new();
     public void Clear() => _trends.Clear();
 
+    // The Claude cache carries per-fetch sub-second jitter and the panel shows minutes, while a real new window moves the reset by hours.
+    private static bool SameReset(DateTimeOffset? a, DateTimeOffset? b) =>
+        a is null ? b is null : b is { } other && (a.Value - other).Duration() < TimeSpan.FromHours(1);
+
     public void Observe(string id, UsageWindow? reading, DateTimeOffset at)
     {
         if (reading is null)
@@ -103,8 +107,8 @@ internal sealed class UsageHistory
             return;
         }
         if (at <= old.Latest) return;
-        var reset = old.Reading.ResetsAt is { } prior && prior <= at && reading.ResetsAt != prior;
-        var restart = reset || used < old.Reading.UsedPercent || old.Reading.ResetsAt != reading.ResetsAt ||
+        var reset = old.Reading.ResetsAt is { } prior && prior <= at && !SameReset(reading.ResetsAt, prior);
+        var restart = reset || used < old.Reading.UsedPercent || !SameReset(old.Reading.ResetsAt, reading.ResetsAt) ||
             (reading.ResetsAt is null && reading.DurationMinutes is long minutes && (at - old.Started).TotalMinutes >= minutes);
         var gap = at - old.Latest >= TimeSpan.FromMinutes(20);
         var points = old.Points;

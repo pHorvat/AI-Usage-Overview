@@ -165,6 +165,7 @@ internal sealed class UserPreferences(string? path = null, string? legacyPath = 
 }
 internal static class Diagnostics
 {
+    public const string ClaudeUsageRefresh = "claude-usage-refresh";
     private static readonly object Gate = new();
     public static string LogPath => Path.Combine(UserPreferences.DataDirectory, "diagnostics.log");
     public static void Write(string operation, Exception? error = null)
